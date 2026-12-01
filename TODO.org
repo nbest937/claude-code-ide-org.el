@@ -184,6 +184,7 @@ Planned:
 :ID:       a5a05306-9d37-413d-b44f-fa8d5ca058b8
 :CREATED:  [2026-11-25 Wed 11:13]
 :CATEGORY: Skill
+:COOKIE_DATA: todo
 :END:
 :LOGBOOK:
 CLOCK: [2026-11-25 Wed 10:06]--[2026-11-25 Wed 10:07] =>  0:01
@@ -212,11 +213,11 @@ is accepted, so that the plan reads from the titles and a release closes whole
 stories rather than an assortment of tasks.
 
 Acceptance criteria:
-- /plan-slice and /work-slice choose the next slice by the version in its title, and no slice body carries a "Followed by" line.
-- CLAUDE.md and .claude/slice-rules.md state the convention: semantic versions, a tag when a slice closes, and plugin.json's version set by the slice branch's first commit of work.
-- A version tag exists and a check refuses when the tag and the manifest disagree.
-- A new story opens with the note above, an "As a ..., I want ..., so that ..." statement and acceptance criteria, and the conventions say so.
-- The open backlog, open stories' members included, has been composed into coherent stories of that form.
+- [ ] /plan-slice and /work-slice choose the next slice by the version in its title, and no slice body carries a "Followed by" line.
+- [ ] CLAUDE.md and .claude/slice-rules.md state the convention: semantic versions, a tag when a slice closes, and plugin.json's version set by the slice branch's first commit of work.
+- [ ] A version tag exists and a check refuses when the tag and the manifest disagree.
+- [ ] A new story carries :KIND: story, an "As a ..., I want ..., so that ..." statement and acceptance criteria as checkboxes, and the conventions say so.
+- [ ] The open backlog, open stories' members included, has been composed into coherent stories of that form.
 
 Modelled on noodle-salesman, whose release slices carry the version (0.2.4,
 0.3.0) and whose stories open with this note (14 open, 13 closed, 2026-11-25).
@@ -404,7 +405,24 @@ one across 5 slices, three across 3, one across 2); a slice there is a release
 increment taking whichever tasks of a story are ready. So the condition above
 under which :KIND: story earns its place is not met by adopting that form;
 whether the body note alone marks a story, or :KIND: story finds another reader,
-is open (the user, 2026-11-25, asked only that this be confirmed).
+was left open on 2026-11-25.
+
+*Decided 2026-12-01 (the user): :KIND: story, and the body note was only ever
+its placeholder.*
+- A story is a task with subtasks that also carries :KIND: story. Only its tasks are slice members, never the story itself, as in noodle-salesman.
+- An unchecked criterion refuses DONE, and the refusal says why.
+- Open stories carrying the body note are converted when :KIND: story ships, here and in noodle-salesman; DONE and archived ones are frozen.
+- The readers this needs are the ones story-kind-proposal.md §3.2 lists: the lint, the DONE refusal, the outline cookie and capture support.
+
+Measured 2026-12-01: a headline cookie has one slot and two writers. With
+criteria as checkboxes and keyworded children, ticking a box rewrites [0/2] to
+[1/3] (criteria), and the next child transition writes it back (children).
+:COOKIE_DATA: todo pins it to children, so a story needs that property, or
+:COOKIE_DATA: checkbox and a criteria cookie, which the proposal's
+outline-cookie item would choose between. org's own
+org-enforce-todo-checkbox-dependencies is not the DONE refusal: it refuses
+CANCELLED as well, reads every checkbox in the entry, drawers included, gates
+every heading, and needs a restart to set.
 
 
 ** TODO Scan the open backlog, open stories' members included, and compose it into coherent user stories
@@ -13050,12 +13068,12 @@ before the fix and still says.
 
 
 * TODO Archive closed tasks daily
-SCHEDULED: <2026-11-26 Thu 07:00 ++1d>
+SCHEDULED: <2026-12-01 Tue 07:00 ++1d>
 :PROPERTIES:
 :CATEGORY: Meta
 :ID:       cbe282ec-10c3-4aa0-8d3a-f30e17a12fa8
 :CREATED:  [2026-08-21 Fri 15:35]
-:LAST_REPEAT: [2026-11-25 Wed 09:59]
+:LAST_REPEAT: [2026-11-30 Mon 09:55]
 :KIND:     ceremony
 :END:
 :LOGBOOK:
