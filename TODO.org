@@ -23,7 +23,7 @@
 :ID:       213306b3-266b-4ff0-b8a1-e6e79a88126f
 :CREATED:  [2026-12-09 Wed 16:35]
 :CATEGORY: Apply
-:BLOCKER:  4f49ea34-5b8c-4ad8-8dbb-6f17126c420f
+:BLOCKER:
 :END:
 :LOGBOOK:
 - Tags ":blocked:"  from ""           [2026-12-09 Wed 16:35] \\
@@ -1013,6 +1013,18 @@ running image cannot show the difference yet. It needs a day with
 noodle-salesman's ceremony overdue and this repo's not. Burying the review
 buffer then should print no ceremony: line and leave TODO.org and DONE.org
 unchanged. The REVIEW keyword holds it, so it is not filed separately.
+
+Live acceptance passed 2026-12-09, by arrangement rather than waiting for the
+day. noodle-salesman's ceremony c4a1dc39 was set to SCHEDULED
+<2026-12-08 Tue ++1d>, with the user's approval, while this repo's [[id:cbe282ec-10c3-4aa0-8d3a-f30e17a12fa8][cbe282ec]]
+stayed at 12-10. The due checks then read: noodle-salesman due, this repo not,
+unscoped due, so the old code would have run this repo's steps. The user opened
+the review buffer, applied nothing and buried it. No ceremony: line was printed,
+and this repo's TODO.org and DONE.org matched their sha1 snapshot. The only
+stamp written was this repo's ("steps ran at session start; review buffer
+buried"), and noodle-salesman stayed due and unstamped. The line was then
+restored to <2026-12-10 Thu ++1d>, and its diff checked to hold none of this
+change.
 :END:
 The bury's due check reads every project's ceremony, so another project's
 overdue heading makes it rerun this one's steps, while that project's own steps
@@ -3305,6 +3317,17 @@ report the ceremony unfinished, and noodle-salesman's report the same day should
 be unaffected. The REVIEW keyword holds it. The first session start after this
 reload also reports this project's ceremony once, because its per-project stamp
 does not exist yet. The plan expects that.
+
+Live acceptance passed 2026-12-09, with probe [[id:213306b3-266b-4ff0-b8a1-e6e79a88126f][213306b3]]: a TODO with a :BLOCKER:
+on the open [[id:4f49ea34-5b8c-4ad8-8dbb-6f17126c420f][4f49ea34]], and a queued CANCELLED. The user applied it: "Applied 0
+item(s); 1 failed: … did not take effect", and the bury printed "ceremony:
+stamp: held (1 apply failure in this pass)". No stamp file was written. Both
+projects' reports were then built under their own scopes, with no steps due.
+This repo's read "A review pass ran today but the ceremony did not complete --
+an apply failed, …". noodle-salesman's read "Today's review-and-planning pass
+has not been run yet", unaffected. The same reading showed noodle-salesman's
+report listing this repo's twin candidates, a separate scope leak, filed as
+[[id:6a187ab1-d509-4f25-9ea9-a839bfff8a90][6a187ab1]].
 :END:
 The ceremony's done stamp is one file for every project, so one project's bury
 silences every other project's session-start report for the day. It is also
