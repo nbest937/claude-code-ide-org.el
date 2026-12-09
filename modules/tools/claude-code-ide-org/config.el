@@ -864,13 +864,29 @@ not."
 ;; adding a second hook.
 
 (defun claude-code-ide-org--ceremony-stamp-file ()
-  "Path of the stamp recording when the ceremony was last performed.
+  "Path of the stamp recording when this project's ceremony last ran.
 
-One file whose *mtime* carries the date, not one file per day.  A
-dated-filename scheme accumulates forever and needs a reaper; an mtime
-is already a date and is already maintained by the act of writing."
-  (expand-file-name "ceremony-last-run"
-                    claude-code-ide-org-queue-directory))
+One file per *project* whose *mtime* carries the date, not one file per
+day.  A dated-filename scheme accumulates forever and needs a reaper; an
+mtime is already a date and is already maintained by the act of writing,
+so the count is bounded by projects and nothing needs reaping.
+
+The project is `--report-scope' when bound -- a session start, a bury
+-- and otherwise the capture target's, as `--ceremony-scope' gives it.
+Named from its root key, hashed, under `ceremony-last-run.d/' in the
+queue directory.  It was one file for every project until TODO.org
+:ID: 0e2f2e2f, so one project's bury silenced every other project's
+session-start report for the day; the old global `ceremony-last-run'
+is no longer read, and each project reports once on the first day
+after."
+  (let* ((root (or claude-code-ide-org--report-scope
+                   (ignore-errors (claude-code-ide-org--ceremony-scope))))
+         (key (and root
+                   (or (claude-code-ide-org--project-root-key root)
+                       (directory-file-name (expand-file-name root))))))
+    (expand-file-name (if key (secure-hash 'sha1 key) "unscoped")
+                      (expand-file-name "ceremony-last-run.d"
+                                        claude-code-ide-org-queue-directory))))
 
 (defun claude-code-ide-org--ceremony-done-today-p ()
   "Non-nil when the ceremony stamp was last written today.
@@ -1175,9 +1191,9 @@ before it was unwelcome."
       (concat
        (format (concat (if reviewed
                            (concat "A review pass ran today but the ceremony "
-                                   "did not complete -- a step after apply "
-                                   "failed, or the review buffer was never "
-                                   "buried. ")
+                                   "did not complete -- an apply failed, a "
+                                   "step after apply failed, or the review "
+                                   "buffer was never buried. ")
                          "Today's review-and-planning pass has not been run yet. ")
                        "Waiting: %d queued item(s) pending review, %d :LOGBOOK: "
                        "drawer(s) out of order, %d finished heading(s) not yet "
@@ -1506,7 +1522,9 @@ pass, so overdue steps had no way to be raised.  Apply stays the
 human's.  On a clean run the repeater advances, which is the accepted
 cost: the bury after that day's apply finds the ceremony not due, and
 the headings it closes wait a day to be archived.  It never stamps the
-ceremony done -- that is the bury's, once pending items are applied.
+ceremony done -- that is the bury's, after a pass that left no apply
+failed in this project (TODO.org :ID: 0e2f2e2f).  It does not wait for
+pending items to be applied, which this docstring claimed until then.
 
 Returns a report line, or nil when nothing worth saying happened: a
 step is named only when it counted something or failed.  Skipped, and
@@ -13140,7 +13158,8 @@ ante rather than new damage."
 
 
 (defun claude-code-ide-org--review-apply (items)
-  "Apply ITEMS in order. Returns a plist (:applied N :errors ERRORS :warnings W).
+  "Apply ITEMS in order.  Returns a plist (:applied N :errors ERRORS
+:items APPLIED :failed FAILED), FAILED the items whose apply errored.
 
 Judges staleness across the whole batch first, via
 `claude-code-ide-org--review-projected-staleness', so a chain of
@@ -13169,7 +13188,7 @@ purpose was guarding a trigger that wrote to the file on its own."
   ;; a warning from the previous apply reported against this one is
   ;; worse than no warning at all.
   (setq claude-code-ide-org--review-apply-warnings nil)
-  (let (applied errors)
+  (let (applied errors failed)
     ;; Record first, and always (TODO.org :ID: d3468075).  Each item
     ;; saves its own buffer as it applies, so a quit or an error part
     ;; way through -- in the loop or in a settle step -- used to leave
@@ -13189,8 +13208,10 @@ purpose was guarding a trigger that wrote to the file on its own."
                 ;; them as one run-on line -- so the human sees the same
                 ;; sentence five times and learns nothing about which
                 ;; heading, kind or timestamp produced it.
-                (push (claude-code-ide-org--review-describe-failure item error)
-                      errors)
+                (progn
+                  (push (claude-code-ide-org--review-describe-failure item error)
+                        errors)
+                  (push item failed))
               (push item applied))))
       (claude-code-ide-org--review-record-applied applied))
     (claude-code-ide-org--review-settle-slices applied)
@@ -13199,8 +13220,10 @@ purpose was guarding a trigger that wrote to the file on its own."
     ;; :items alongside the count, so the caller can drop exactly what
     ;; applied rather than rebuilding the list from the queue.  The count
     ;; stays for the message, and existing callers are unaffected.
+    ;; :failed as the items themselves, so the bury can ask which
+    ;; project a failure belongs to (TODO.org :ID: 0e2f2e2f).
     (list :applied (length applied) :errors (nreverse errors)
-          :items (nreverse applied))))
+          :items (nreverse applied) :failed (nreverse failed))))
 
 ;;; Queue archiving ---------------------------------------------------------
 ;;
@@ -18004,6 +18027,7 @@ that re-evaluates staleness against the file as it now stands."
                       (claude-code-ide-org--review-backward-item)))
                 (message "Dismissed %d item(s)" (length doomed)))
           (let* ((result (claude-code-ide-org--review-apply marked))
+                 (_ (claude-code-ide-org--review-note-failures result))
                  (line (line-number-at-pos))
                  (done (plist-get result :items))
                  ;; The item to land on: whatever followed the last one
@@ -18672,8 +18696,13 @@ due-ness is decided cannot drift from the project whose steps run
                    (file-name-directory (file-truename file))))
         claude-code-ide-org--report-scope)))
 
-(defun claude-code-ide-org-ceremony-finish ()
+(defun claude-code-ide-org-ceremony-finish (&optional held)
   "Run the ceremony steps that follow apply, and return a summary line.
+
+HELD, a count of the pass's apply failures in this project, runs the
+steps and advances the repeater as usual but writes no stamp, so the
+next session start still reports the ceremony unfinished (TODO.org :ID:
+0e2f2e2f).  Interactively, nil.
 
 Apply is human-only -- org's native state logging completes only inside
 an interactive command, and `WAITING'/`CANCELLED' carry `@' cookies that
@@ -18713,11 +18742,12 @@ then bury the review buffer again or start a session); repeater: held"
                        (if (cdr busy) "ve" "s"))))
           (message "ceremony: %s" summary)
           summary)
-      (claude-code-ide-org--ceremony-finish-steps file))))
+      (claude-code-ide-org--ceremony-finish-steps file held))))
 
-(defun claude-code-ide-org--ceremony-finish-steps (file)
+(defun claude-code-ide-org--ceremony-finish-steps (file &optional held)
   "Run the ceremony's steps on FILE and stamp it; the body of
-`claude-code-ide-org-ceremony-finish' once no file is busy."
+`claude-code-ide-org-ceremony-finish' once no file is busy.  HELD, a
+count of apply failures, withholds the stamp and nothing else."
   (let* ((results (claude-code-ide-org--ceremony-run-steps file))
          (failed (seq-some #'claude-code-ide-org--ceremony-step-failed-p results))
          ;; Newest first, as the `push' below expects; reversed at the end.
@@ -18730,8 +18760,9 @@ then bury the review buffer again or start a session); repeater: held"
     (push (if failed
               "repeater: held (a step failed)"
             (condition-case err
-                (progn (claude-code-ide-org-mark-ceremony-done
-                        (concat (string-join (reverse parts) "; ") "\n"))
+                (progn (unless held
+                         (claude-code-ide-org-mark-ceremony-done
+                          (concat (string-join (reverse parts) "; ") "\n")))
                        ;; Advance only when the pass was actually *owed*.
                        ;; `++1d' shifts from the stored date, not from
                        ;; today, so advancing a repeater that is already
@@ -18749,6 +18780,10 @@ then bury the review buffer again or start a session); repeater: held"
               (error (format "repeater: FAILED (%s)"
                              (error-message-string err)))))
           parts)
+    (when held
+      (push (format "stamp: held (%d apply failure%s in this pass)"
+                    held (if (= held 1) "" "s"))
+            parts))
     (let ((summary (string-join (nreverse parts) "; ")))
       (message "ceremony: %s" summary)
       summary)))
@@ -18789,11 +18824,21 @@ logging completes normally."
         ;; :ID: 70b47b8f).  Another project's ceremony is left to its own
         ;; session start, which runs scoped: this Emacs has no session
         ;; in that repo to commit what its steps would change.
-        (let ((claude-code-ide-org--report-scope
-               (claude-code-ide-org--ceremony-scope)))
+        (let* ((claude-code-ide-org--report-scope
+                (claude-code-ide-org--ceremony-scope))
+               ;; An apply that failed in this project holds the stamp in
+               ;; both branches, and nothing else: the steps and the
+               ;; repeater are unaffected (TODO.org :ID: 0e2f2e2f, the
+               ;; user, 2026-11-25).  A failure left in place is reported
+               ;; again each day until resolved, as intended.
+               (held (length (claude-code-ide-org--items-in-report-scope
+                              claude-code-ide-org--review-failed-items))))
           (cond
            ((claude-code-ide-org--ceremony-due-p)
-            (claude-code-ide-org-ceremony-finish))
+            (claude-code-ide-org-ceremony-finish (and (> held 0) held)))
+           ((> held 0)
+            (message "ceremony: stamp: held (%d apply failure%s in this pass)"
+                     held (if (= held 1) "" "s")))
            ;; Not due, yet not stamped today, with a schedule to read: the
            ;; steps already ran at session start today and advanced the
            ;; repeater (TODO.org :ID: de081dd9).  This bury closes the
@@ -18809,6 +18854,31 @@ logging completes normally."
 (defvar-local claude-code-ide-org--review-pass-open nil
   "Non-nil in the review buffer from `claude-code-ide-org-review' until
 it is first buried, so the ceremony runs once per pass.")
+
+(defvar-local claude-code-ide-org--review-failed-items nil
+  "The items whose apply errored in this pass and has not since landed.
+
+Held in the review buffer from `claude-code-ide-org-review' to the bury,
+which writes no ceremony stamp while one of them belongs to the project
+it closes (TODO.org :ID: 0e2f2e2f): a pass that left an apply failed did
+not finish, so the next session start should still say so.  Updated by
+`claude-code-ide-org--review-note-failures'.")
+
+(defun claude-code-ide-org--review-note-failures (result)
+  "Fold RESULT, from `--review-apply', into the pass's failed items.
+
+Its `:failed' items join the list and its `:items', which applied, leave
+it, so a failure retried and landed in the same pass holds nothing.
+Compared with `eq': the command keeps unapplied items as the same
+objects between applies, which is what makes a retry recognisable."
+  (let ((landed (plist-get result :items)))
+    (setq claude-code-ide-org--review-failed-items
+          (seq-remove (lambda (i) (memq i landed))
+                      (append claude-code-ide-org--review-failed-items
+                              (seq-remove
+                               (lambda (i)
+                                 (memq i claude-code-ide-org--review-failed-items))
+                               (plist-get result :failed)))))))
 
 (defvar-local claude-code-ide-org--review-entry nil
   "Where `claude-code-ide-org-review' was entered from, until it is left.
@@ -18920,10 +18990,16 @@ correctly inside a real interactive command."
          ;; back to is still where the pass began.
          (entry (if (eq (current-buffer) buffer)
                     claude-code-ide-org--review-entry
-                  (claude-code-ide-org--review-capture-entry))))
+                  (claude-code-ide-org--review-capture-entry)))
+         ;; And so are its failures, which the mode call below would
+         ;; otherwise clear before the bury could hold the stamp on them
+         ;; (TODO.org :ID: 0e2f2e2f).
+         (failed (and (eq (current-buffer) buffer)
+                      claude-code-ide-org--review-failed-items)))
     (with-current-buffer buffer
       (claude-code-ide-org-review-mode)
       (setq claude-code-ide-org--review-entry entry
+            claude-code-ide-org--review-failed-items failed
             claude-code-ide-org--review-pass-open t)
       ;; The command *is* the event (TODO.org :ID: 961f15b6): it is the
       ;; documented and only entry point to the pass, it cannot be

@@ -8427,7 +8427,7 @@ on it)."
   (let ((runs 0))
     (cl-letf (((symbol-function 'claude-code-ide-org--ceremony-due-p) (lambda () t))
               ((symbol-function 'claude-code-ide-org-ceremony-finish)
-               (lambda () (setq runs (1+ runs)))))
+               (lambda (&rest _) (setq runs (1+ runs)))))
       (with-temp-buffer
         (claude-code-ide-org-review-mode)
         (setq claude-code-ide-org--review-pass-open t)
@@ -15006,13 +15006,14 @@ session start then found nothing due and never archived."
       (should-not (equal (substring overdue 0 10) (funcall scheduled a-todo)))
       (should (equal (substring overdue 0 10) (funcall scheduled b-todo)))))))
 
-(defmacro claude-code-ide-org-test--with-bury-ceremony (a-days b-days &rest body)
+(defmacro claude-code-ide-org-test--with-bury-ceremony (a-days b-days failed-in &rest body)
   "Two projects whose ceremony repeaters sit A-DAYS and B-DAYS from today,
 the steps stubbed to record their calls in `steps' and the stamp in
 `stamped'; BODY runs after a bury of a review buffer with a pass open.
-A is the capture target, so A's are the steps a bury acts on.  Binds
-`scheduled', a function returning a file's SCHEDULED date."
-  (declare (indent 2))
+A is the capture target, so A's are the steps a bury acts on.  FAILED-IN,
+`a' or `b' or nil, is the project whose one item failed to apply in the
+pass.  Binds `scheduled', a function returning a file's SCHEDULED date."
+  (declare (indent 3))
   `(claude-code-ide-org-test--with-two-projects
      (let ((steps nil) (stamped nil))
        (dolist (pair (list (cons a-todo ,a-days) (cons b-todo ,b-days)))
@@ -15038,6 +15039,10 @@ A is the capture target, so A's are the steps a bury acts on.  Binds
          (with-temp-buffer
            (claude-code-ide-org-review-mode)
            (setq claude-code-ide-org--review-pass-open t)
+           (setq-local claude-code-ide-org--review-failed-items
+                       (pcase ,failed-in
+                         ('a (list (list :events (list (list :cwd (file-name-directory a-todo))))))
+                         ('b (list (list :events (list (list :cwd b-root)))))))
            (claude-code-ide-org--review-attention-on-quit)))
        (let ((scheduled (lambda (f)
                           (with-temp-buffer
@@ -15054,7 +15059,7 @@ overdue heading made it run A's steps, which archived two of A's
 headings a day early.  The steps act on A, so due is decided for A: A
 is not due, so no step runs, B's repeater is left for B's own session
 start, and the bury takes the not-due branch and stamps the pass."
-  (claude-code-ide-org-test--with-bury-ceremony 2 -3
+  (claude-code-ide-org-test--with-bury-ceremony 2 -3 nil
     (should-not steps)
     (should (equal (substring (claude-code-ide-org-test--org-date -3) 0 10)
                    (funcall scheduled b-todo)))
@@ -15067,12 +15072,74 @@ start, and the bury takes the not-due branch and stamps the pass."
 advances only that repeater (TODO.org :ID: 70b47b8f).  The guard on
 the other side of the scoping: confining the due check must not stop
 it seeing the project the steps act on."
-  (claude-code-ide-org-test--with-bury-ceremony -3 2
+  (claude-code-ide-org-test--with-bury-ceremony -3 2 nil
     (should (equal (reverse steps) '(slices drawers spacing archived sorted datetree)))
     (should-not (equal (substring (claude-code-ide-org-test--org-date -3) 0 10)
                        (funcall scheduled a-todo)))
     (should (equal (substring (claude-code-ide-org-test--org-date 2) 0 10)
                    (funcall scheduled b-todo)))))
+
+;;; One ceremony stamp per project, held on an apply failure (TODO.org :ID: 0e2f2e2f)
+
+(ert-deftest claude-code-ide-org-test-bury-holds-the-stamp-on-its-projects-apply-failure ()
+  "A pass that left one of A's items failed runs A's steps and advances
+A's repeater, but writes no stamp, so the next session start reports
+the ceremony unfinished (TODO.org :ID: 0e2f2e2f)."
+  (claude-code-ide-org-test--with-bury-ceremony -3 2 'a
+    (should (equal (reverse steps) '(slices drawers spacing archived sorted datetree)))
+    (should-not (equal (substring (claude-code-ide-org-test--org-date -3) 0 10)
+                       (funcall scheduled a-todo)))
+    (should-not stamped)))
+
+(ert-deftest claude-code-ide-org-test-bury-holds-the-not-due-stamp-on-an-apply-failure ()
+  "Not due, the bury's stamp branch is held by an apply failure in its
+project too: the steps ran at session start, but the pass did not
+finish (TODO.org :ID: 0e2f2e2f)."
+  (claude-code-ide-org-test--with-bury-ceremony 2 2 'a
+    (should-not steps)
+    (should-not stamped)))
+
+(ert-deftest claude-code-ide-org-test-bury-stamps-despite-another-projects-failure ()
+  "A failure in B's item does not hold A's stamp: the pass A's bury
+closes was clean for A (TODO.org :ID: 0e2f2e2f)."
+  (claude-code-ide-org-test--with-bury-ceremony -3 2 'b
+    (should (equal (reverse steps) '(slices drawers spacing archived sorted datetree)))
+    (should stamped)))
+
+(ert-deftest claude-code-ide-org-test-ceremony-stamp-is-per-project ()
+  "A's stamp leaves B's ceremony unstamped, so B's session start still
+reports it (TODO.org :ID: 0e2f2e2f): one global file let one project's
+bury silence every other project's report for the day."
+  (claude-code-ide-org-test--with-two-projects
+    (let ((claude-code-ide-org-queue-directory
+           (make-temp-file "cciorg-stamp-queue" t))
+          (a-root (file-name-directory a-todo)))
+      (unwind-protect
+          (progn
+            (let ((claude-code-ide-org--report-scope a-root))
+              (claude-code-ide-org-mark-ceremony-done "A's pass\n")
+              (should (claude-code-ide-org--ceremony-done-today-p)))
+            (let ((claude-code-ide-org--report-scope b-root))
+              (should-not (claude-code-ide-org--ceremony-done-today-p))
+              (should (claude-code-ide-org--ceremony-status)))
+            ;; Unscoped, the stamp is the capture target's: A's.
+            (should (claude-code-ide-org--ceremony-done-today-p))
+            (should-not (file-exists-p
+                         (expand-file-name "ceremony-last-run"
+                                           claude-code-ide-org-queue-directory))))
+        (delete-directory claude-code-ide-org-queue-directory t)))))
+
+(ert-deftest claude-code-ide-org-test-review-failures-are-kept-for-the-pass ()
+  "The pass's failed items accumulate across applies, and one that a
+later apply lands leaves the list (TODO.org :ID: 0e2f2e2f)."
+  (with-temp-buffer
+    (claude-code-ide-org-review-mode)
+    (let ((x (list :id "x")) (y (list :id "y")))
+      (claude-code-ide-org--review-note-failures (list :failed (list x) :items nil))
+      (claude-code-ide-org--review-note-failures (list :failed (list y) :items nil))
+      (should (equal (length claude-code-ide-org--review-failed-items) 2))
+      (claude-code-ide-org--review-note-failures (list :failed nil :items (list x)))
+      (should (equal claude-code-ide-org--review-failed-items (list y))))))
 
 (ert-deftest claude-code-ide-org-test-session-start-payload-carries-both-reports ()
   "One hook, one payload, either half optional.
@@ -19360,7 +19427,7 @@ leaving the report to call it unfinished all day."
               ((symbol-function 'claude-code-ide-org--ceremony-headings)
                (lambda () (list 'a-heading)))
               ((symbol-function 'claude-code-ide-org-ceremony-finish)
-               (lambda () (setq finished t)))
+               (lambda (&rest _) (setq finished t)))
               ((symbol-function 'claude-code-ide-org-mark-ceremony-done)
                (lambda (&rest _) (setq stamped t))))
       (with-temp-buffer

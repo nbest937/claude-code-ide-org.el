@@ -77,7 +77,7 @@ finished headings not yet archived, the miss count by rule — and then
 **asks**. Apply is the human's alone, so a session must not offer to
 apply. The steps after it run themselves while the ceremony is due: at
 session start, whose diff the session commits, and on leaving the review
-buffer, which stamps `ceremony-last-run`.
+buffer, which stamps it per project.
 
 **The report asks; it never proposes.** A plausible suggestion is harder
 to reject than none at all (measured and retired 2026-08-14, `:ID:`
