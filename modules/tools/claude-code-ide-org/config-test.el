@@ -3270,6 +3270,101 @@ heading in the tracker (PR #29 review, TODO.org :ID: 00aa6a85)."
                        (how-many "^,\\* Fake$" (point-min) (point-max)))))
         (should-not (string-match-p "^\\* Fake$" disk))))))
 
+(defmacro claude-code-ide-org-test--with-apply-stubs (apply-item settle &rest body)
+  "Run BODY in a scratch queue with `--review-apply-item' as APPLY-ITEM
+and `--review-settle-slices' as SETTLE, the other settle steps and the
+staleness projection stubbed out, so only the record is under test."
+  (declare (indent 2))
+  `(claude-code-ide-org-test--with-queue
+     (cl-letf (((symbol-function 'claude-code-ide-org--review-projected-staleness) #'ignore)
+               ((symbol-function 'claude-code-ide-org--review-apply-item) ,apply-item)
+               ((symbol-function 'claude-code-ide-org--review-settle-slices) ,settle)
+               ((symbol-function 'claude-code-ide-org--review-settle-separation) #'ignore)
+               ((symbol-function 'claude-code-ide-org--review-settle-forgotten) #'ignore))
+       ,@body)))
+
+(defun claude-code-ide-org-test--apply-items (&rest keys)
+  "One review item per key in KEYS, each backed by one event of sess-a."
+  (mapcar (lambda (k) (list :type 'state :id "h" :events (list (list :key k :session-id "sess-a"))))
+          keys))
+
+(ert-deftest claude-code-ide-org-test-apply-records-before-a-settle-step-quits ()
+  "A quit in a settle step leaves the applied items recorded.
+
+Each item saves its own buffer as it applies, but the pass was recorded
+only after the three settle steps, outside any protection, so a quit
+there left written items pending and the next pass applied them again
+(TODO.org :ID: d3468075)."
+  (claude-code-ide-org-test--with-apply-stubs
+      (lambda (_item) nil)
+      (lambda (_applied) (signal 'quit nil))
+    (should (eq 'quit (condition-case nil
+                          (progn (claude-code-ide-org--review-apply
+                                  (claude-code-ide-org-test--apply-items "k1" "k2"))
+                                 'finished)
+                        (quit 'quit))))
+    (let ((applied (claude-code-ide-org--queue-applied "sess-a")))
+      (should (gethash "k1" applied))
+      (should (gethash "k2" applied)))))
+
+(ert-deftest claude-code-ide-org-test-apply-quit-mid-batch-records-only-what-applied ()
+  "A quit on the second of three items records the first and only it:
+the interrupted item never joined the applied list, so it stays pending."
+  (let ((n 0))
+    (claude-code-ide-org-test--with-apply-stubs
+        (lambda (_item) (setq n (1+ n)) (when (= n 2) (signal 'quit nil)) nil)
+        #'ignore
+      (condition-case nil
+          (claude-code-ide-org--review-apply
+           (claude-code-ide-org-test--apply-items "k1" "k2" "k3"))
+        (quit nil))
+      (let ((applied (claude-code-ide-org--queue-applied "sess-a")))
+        (should (gethash "k1" applied))
+        (should-not (gethash "k2" applied))
+        (should-not (gethash "k3" applied))))))
+
+(ert-deftest claude-code-ide-org-test-apply-amend-already-present-writes-nothing ()
+  "An amend whose text already stands in the body, or in the named
+drawer, writes nothing and says so; a different amend still lands
+(TODO.org :ID: d3468075).  This is the second half of an interrupted
+pass: the text was saved, the pass was not recorded, and the next pass
+used to insert it again."
+  (claude-code-ide-org-test--with-capture-file
+    (should-not (string-prefix-p "Error" (claude-code-ide-org-capture
+                                          "Amended once" nil nil nil "TODO" "Test")))
+    (org-id-update-id-locations (list capture-file))
+    (let ((id (with-temp-buffer
+                (insert-file-contents capture-file)
+                (re-search-forward "^:ID: +\\(\\S-+\\)")
+                (match-string 1)))
+          (body "The body sentence, written once.")
+          (plan "The plan sentence, written once."))
+      (should (string-prefix-p "Amended" (claude-code-ide-org-amend id body)))
+      (should (string-prefix-p "Amended" (claude-code-ide-org-amend id plan nil nil "PLAN")))
+      (let ((before (claude-code-ide-org-test--disk-contents capture-file))
+            (claude-code-ide-org--review-apply-warnings nil))
+        (claude-code-ide-org--at-id
+         id (lambda ()
+              (claude-code-ide-org--review-apply-amend (list :type 'amend :id id :text body))
+              (claude-code-ide-org--review-apply-amend
+               (list :type 'amend :id id :text plan :drawer "PLAN"))
+              (save-buffer)))
+        (should (equal before (claude-code-ide-org-test--disk-contents capture-file)))
+        (should (= 2 (cl-count-if (lambda (w) (string-match-p "amend already present" w))
+                                  claude-code-ide-org--review-apply-warnings)))
+        ;; A different amend to the same heading is not a repeat.
+        (claude-code-ide-org--at-id
+         id (lambda ()
+              (claude-code-ide-org--review-apply-amend
+               (list :type 'amend :id id :text "A second, different sentence."))
+              (save-buffer)))
+        (should (string-match-p "A second, different sentence\\."
+                                (claude-code-ide-org-test--disk-contents capture-file)))
+        (should (= 1 (with-temp-buffer
+                       (insert (claude-code-ide-org-test--disk-contents capture-file))
+                       (how-many "The body sentence, written once\\."
+                                 (point-min) (point-max)))))))))
+
 (ert-deftest claude-code-ide-org-test-capture-refuses-a-leading-todo-keyword ()
   "A title starting with a TODO keyword must be refused, not written.
 
@@ -4758,6 +4853,244 @@ than that has no key at all."
                        (when cwd `((cwd . ,cwd)))
                        `((source . ,kind)))))
 
+(defun claude-code-ide-org-test--queue-event-eid (eid ts kind &optional id state)
+  "One queue line as `claude-code-ide-org-test--queue-event' writes it,
+carrying the writer's EID as bin/hooks/queue-append now does."
+  (let ((line (claude-code-ide-org-test--queue-event ts kind id state)))
+    (concat (substring line 0 -1) (format ",\"eid\":%S}" eid))))
+
+(defmacro claude-code-ide-org-test--with-same-second-queue (lines &rest body)
+  "Run BODY over a scratch queue holding LINES in session sess-a, with
+`events' bound to its pending events, oldest first."
+  (declare (indent 1))
+  `(claude-code-ide-org-test--with-queue
+     (apply #'claude-code-ide-org-test--queue-write "sess-a" ,lines)
+     (let ((events (claude-code-ide-org--queue-events "sess-a")))
+       ,@body)))
+
+(defun claude-code-ide-org-test--pending-eids ()
+  "The eids of sess-a's pending events, oldest first."
+  (mapcar (lambda (e) (plist-get e :eid))
+          (claude-code-ide-org--queue-events "sess-a")))
+
+(ert-deftest claude-code-ide-org-test-queue-same-second-events-apply-apart ()
+  "Two events of one second are consumed apart (TODO.org :ID: 0a0dee55).
+
+Consumption was keyed by `ts', to the second, so applying either event
+consumed both.  Every fixture before this one stamped its events at
+least a second apart, which is how the defect went untested."
+  (claude-code-ide-org-test--with-same-second-queue
+      (list (claude-code-ide-org-test--queue-event-eid
+             "aaaaaaaaaaaaaaaa" "2026-11-13T09:00:00-0600" "pause")
+            (claude-code-ide-org-test--queue-event-eid
+             "bbbbbbbbbbbbbbbb" "2026-11-13T09:00:00-0600" "resume"))
+    (should (equal '("aaaaaaaaaaaaaaaa" "bbbbbbbbbbbbbbbb")
+                   (claude-code-ide-org-test--pending-eids)))
+    (claude-code-ide-org--review-record-applied
+     (list (list :events (list (car events)))))
+    (should (equal '("bbbbbbbbbbbbbbbb") (claude-code-ide-org-test--pending-eids)))))
+
+(ert-deftest claude-code-ide-org-test-queue-same-second-events-dismiss-apart ()
+  "Dismissing one event of a second leaves its sibling pending."
+  (claude-code-ide-org-test--with-same-second-queue
+      (list (claude-code-ide-org-test--queue-event-eid
+             "aaaaaaaaaaaaaaaa" "2026-11-13T09:00:00-0600" "pause")
+            (claude-code-ide-org-test--queue-event-eid
+             "bbbbbbbbbbbbbbbb" "2026-11-13T09:00:00-0600" "resume"))
+    (claude-code-ide-org--queue-mark-dismissed
+     "sess-a" (list (plist-get (cadr events) :key)) "obsolete")
+    (should (equal '("aaaaaaaaaaaaaaaa") (claude-code-ide-org-test--pending-eids)))))
+
+(ert-deftest claude-code-ide-org-test-queue-state-applied-leaves-same-second-clock ()
+  "A todo DOING and its clock_in, queued in one second: applying the
+state item leaves the clock_in pending, the knock-on the heading names."
+  (claude-code-ide-org-test--with-same-second-queue
+      (list (claude-code-ide-org-test--queue-event-eid
+             "aaaaaaaaaaaaaaaa" "2026-11-13T09:00:00-0600" "todo" "h-1" "DOING")
+            (claude-code-ide-org-test--queue-event-eid
+             "bbbbbbbbbbbbbbbb" "2026-11-13T09:00:00-0600" "clock_in" "h-1"))
+    (claude-code-ide-org--review-record-applied
+     (list (list :events (seq-filter (lambda (e) (equal "todo" (plist-get e :kind)))
+                                     events))))
+    (should (equal '("clock_in")
+                   (mapcar (lambda (e) (plist-get e :kind))
+                           (claude-code-ide-org--queue-events "sess-a"))))))
+
+(ert-deftest claude-code-ide-org-test-queue-later-pass-stamps-same-second-sibling ()
+  "A sibling applied by a later pass carries that pass's stamp.
+
+Under ts keys the second mark found the key already stamped and kept the
+first pass's time, so un-applying a pass picked the wrong events."
+  (claude-code-ide-org-test--with-same-second-queue
+      (list (claude-code-ide-org-test--queue-event-eid
+             "aaaaaaaaaaaaaaaa" "2026-11-13T09:00:00-0600" "pause")
+            (claude-code-ide-org-test--queue-event-eid
+             "bbbbbbbbbbbbbbbb" "2026-11-13T09:00:00-0600" "resume"))
+    (let ((pass "pass-1"))
+      (cl-letf (((symbol-function 'format-time-string) (lambda (&rest _) pass)))
+        (claude-code-ide-org--review-record-applied
+         (list (list :events (list (car events)))))
+        (setq pass "pass-2")
+        (claude-code-ide-org--review-record-applied
+         (list (list :events (list (cadr events)))))))
+    (let ((applied (claude-code-ide-org--queue-applied "sess-a")))
+      (should (equal "pass-1" (gethash "aaaaaaaaaaaaaaaa" applied)))
+      (should (equal "pass-2" (gethash "bbbbbbbbbbbbbbbb" applied))))))
+
+(ert-deftest claude-code-ide-org-test-queue-legacy-ts-keys-still-consume ()
+  "Lines written before eids are consumed by their ts, as before, and
+nothing is migrated: a legacy ts key in .applied still drops its line."
+  (claude-code-ide-org-test--with-queue
+    (claude-code-ide-org-test--queue-write
+     "sess-a"
+     (claude-code-ide-org-test--queue-event "2026-11-13T09:00:00-0600" "pause")
+     (claude-code-ide-org-test--queue-event "2026-11-13T09:05:00-0600" "resume"))
+    (claude-code-ide-org--queue-mark-applied "sess-a" '("2026-11-13T09:00:00-0600"))
+    (should (equal '("resume")
+                   (mapcar (lambda (e) (plist-get e :kind))
+                           (claude-code-ide-org--queue-events "sess-a"))))))
+
+(ert-deftest claude-code-ide-org-test-queue-eid-line-ignores-matching-legacy-key ()
+  "An eid line is consumed only by its eid, never by a legacy ts key
+that happens to equal its ts -- else an old pass's record would
+consume a new event of the same second."
+  (claude-code-ide-org-test--with-queue
+    (claude-code-ide-org-test--queue-write
+     "sess-a"
+     (claude-code-ide-org-test--queue-event-eid
+      "aaaaaaaaaaaaaaaa" "2026-11-13T09:00:00-0600" "pause"))
+    (claude-code-ide-org--queue-mark-applied "sess-a" '("2026-11-13T09:00:00-0600"))
+    (should (equal '("aaaaaaaaaaaaaaaa") (claude-code-ide-org-test--pending-eids)))))
+
+(ert-deftest claude-code-ide-org-test-unreadable-watermark-refuses-withholds-and-reports ()
+  "A watermark that exists and does not parse is never read as empty
+(TODO.org :ID: e9f8b780).
+
+It used to: every event it had consumed came back as pending, and the
+next mark replaced the file, losing the record and the evidence both.
+Now the writer refuses and leaves it byte-identical with a .corrupt
+copy beside it, the reader withholds that session and the report names
+it, and the session never counts as drained, so archiving cannot move
+it out of sight."
+  (claude-code-ide-org-test--with-queue
+    (claude-code-ide-org-test--queue-write
+     "sess-a"
+     (claude-code-ide-org-test--queue-event "2026-11-13T09:00:00-0600" "todo" "h-1" "DOING"))
+    (let* ((file (claude-code-ide-org--queue-watermark-file "sess-a"))
+           (torn "{\"applied\":{\"2026-11-13T08:00:00-0600\":\"2026-11-13T08:30:00-06"))
+      (with-temp-file file (insert torn))
+      ;; The writer refuses, and replaces nothing.
+      (should-error (claude-code-ide-org--queue-mark-applied
+                     "sess-a" '("2026-11-13T09:00:00-0600"))
+                    :type 'claude-code-ide-org-watermark-unreadable)
+      (should (equal torn (claude-code-ide-org-test--disk-contents file)))
+      (should (equal torn (claude-code-ide-org-test--disk-contents (concat file ".corrupt"))))
+      ;; The dismiss writer refuses the same way.
+      (should-error (claude-code-ide-org--queue-mark-dismissed
+                     "sess-a" '("2026-11-13T09:00:00-0600") "x")
+                    :type 'claude-code-ide-org-watermark-unreadable)
+      ;; The copy is made once: a later, different breakage does not
+      ;; replace the first evidence.
+      (with-temp-file file (insert "also broken"))
+      (should-error (claude-code-ide-org--queue-applied "sess-a")
+                    :type 'claude-code-ide-org-watermark-unreadable)
+      (should (equal torn (claude-code-ide-org-test--disk-contents (concat file ".corrupt"))))
+      ;; Readers withhold the session and say so.
+      (should-not (claude-code-ide-org--queue-events "sess-a"))
+      (should-not (claude-code-ide-org--queue-events))
+      (let ((report (claude-code-ide-org--queue-unreadable-report)))
+        (should (string-match-p "UNREADABLE" report))
+        (should (string-search file report)))
+      (should (string-search file (claude-code-ide-org-pending-updates "sess-a")))
+      ;; Never drained, however long it sits idle.
+      (cl-letf (((symbol-function 'claude-code-ide-org--queue-file-idle-p) (lambda (_) t)))
+        (should-not (claude-code-ide-org--queue-file-drained-p "sess-a"))))))
+
+(ert-deftest claude-code-ide-org-test-archive-merges-a-session-already-archived ()
+  "Archiving a session the archive already holds merges, never overwrites
+(TODO.org :ID: c0a21a0f).
+
+A session archived, resumed and archived again used to have its first
+archive replaced: every line and every applied key it held, gone.  Now
+the archived lines stay first, the live ones follow, and the two maps
+union -- an eid key and a legacy ts key alike, the earlier pass stamp
+kept where both hold one, the archived dismissal reason kept."
+  (claude-code-ide-org-test--with-queue
+    (let* ((archive (claude-code-ide-org--queue-archive-directory))
+           (old (claude-code-ide-org-test--queue-event "2026-10-27T09:00:00-0500" "pause"))
+           (new (claude-code-ide-org-test--queue-event-eid
+                 "bbbbbbbbbbbbbbbb" "2026-11-13T09:00:00-0600" "resume")))
+      ;; The archive's earlier copy, written as the writer would.
+      (let ((claude-code-ide-org-queue-directory archive))
+        (claude-code-ide-org-test--queue-write "sess-a" old)
+        (claude-code-ide-org--queue-mark-applied
+         "sess-a" '("2026-10-27T09:00:00-0500" "shared-key") "pass-early")
+        (claude-code-ide-org--queue-mark-dismissed "sess-a" '("dk") "archived reason"))
+      ;; The live remainder after a /resume.
+      (claude-code-ide-org-test--queue-write "sess-a" new)
+      (claude-code-ide-org--queue-mark-applied
+       "sess-a" '("bbbbbbbbbbbbbbbb" "shared-key") "pass-late")
+      (claude-code-ide-org--queue-mark-dismissed "sess-a" '("dk") "live reason")
+      (cl-letf (((symbol-function 'claude-code-ide-org--queue-file-drained-p) (lambda (_) t)))
+        (should (equal '("sess-a")
+                       (plist-get (claude-code-ide-org-archive-drained-queues) :merged))))
+      ;; Nothing live is left; the archive holds both lines, old first.
+      (should-not (file-exists-p (claude-code-ide-org--queue-file "sess-a")))
+      (should-not (file-exists-p (claude-code-ide-org--queue-watermark-file "sess-a")))
+      (should (equal (concat old "\n" new "\n")
+                     (claude-code-ide-org-test--disk-contents
+                      (expand-file-name "sess-a.jsonl" archive))))
+      (let ((claude-code-ide-org-queue-directory archive))
+        (let ((applied (claude-code-ide-org--queue-applied "sess-a"))
+              (dismissed (claude-code-ide-org--queue-dismissed "sess-a")))
+          (should (equal "pass-early" (gethash "2026-10-27T09:00:00-0500" applied)))
+          (should (equal "pass-late" (gethash "bbbbbbbbbbbbbbbb" applied)))
+          (should (equal "pass-early" (gethash "shared-key" applied)))
+          (should (equal "archived reason" (gethash "dk" dismissed))))))))
+
+(ert-deftest claude-code-ide-org-test-restore-refuses-over-a-live-queue ()
+  "Restoring a session that has a live queue file refuses and changes
+nothing; without one, archive and restore move the pair as before."
+  (claude-code-ide-org-test--with-queue
+    (let ((archive (claude-code-ide-org--queue-archive-directory))
+          (line (claude-code-ide-org-test--queue-event "2026-11-13T09:00:00-0600" "pause")))
+      ;; Plain archive, then plain restore: the pair moves both ways.
+      (claude-code-ide-org-test--queue-write "sess-a" line)
+      (claude-code-ide-org--queue-mark-applied "sess-a" '("k") "p")
+      (cl-letf (((symbol-function 'claude-code-ide-org--queue-file-drained-p) (lambda (_) t)))
+        (should (equal '("sess-a") (plist-get (claude-code-ide-org-archive-drained-queues) :moved))))
+      (should (file-exists-p (expand-file-name "sess-a.jsonl" archive)))
+      (should (file-exists-p (expand-file-name "sess-a.applied" archive)))
+      (claude-code-ide-org-restore-queue "sess-a")
+      (should (file-exists-p (claude-code-ide-org--queue-file "sess-a")))
+      (should (gethash "k" (claude-code-ide-org--queue-applied "sess-a")))
+      ;; Archive again, then a live file appears: restore refuses.
+      (cl-letf (((symbol-function 'claude-code-ide-org--queue-file-drained-p) (lambda (_) t)))
+        (claude-code-ide-org-archive-drained-queues))
+      (claude-code-ide-org-test--queue-write "sess-a" line)
+      (let ((archived (claude-code-ide-org-test--disk-contents
+                       (expand-file-name "sess-a.jsonl" archive)))
+            (live (claude-code-ide-org-test--disk-contents
+                   (claude-code-ide-org--queue-file "sess-a"))))
+        (should-error (claude-code-ide-org-restore-queue "sess-a") :type 'user-error)
+        (should (equal archived (claude-code-ide-org-test--disk-contents
+                                 (expand-file-name "sess-a.jsonl" archive))))
+        (should (equal live (claude-code-ide-org-test--disk-contents
+                             (claude-code-ide-org--queue-file "sess-a"))))))))
+
+(ert-deftest claude-code-ide-org-test-absent-watermark-still-reads-as-empty ()
+  "An absent watermark is \"nothing applied yet\", not unreadable: its
+events are pending, no report names it, and a mark creates the file."
+  (claude-code-ide-org-test--with-queue
+    (claude-code-ide-org-test--queue-write
+     "sess-a"
+     (claude-code-ide-org-test--queue-event "2026-11-13T09:00:00-0600" "pause"))
+    (should-not (file-exists-p (claude-code-ide-org--queue-watermark-file "sess-a")))
+    (should (= 1 (length (claude-code-ide-org--queue-events "sess-a"))))
+    (should-not (claude-code-ide-org--queue-unreadable-report))
+    (claude-code-ide-org--queue-mark-applied "sess-a" '("2026-11-13T09:00:00-0600"))
+    (should-not (claude-code-ide-org--queue-events "sess-a"))))
+
 (ert-deftest claude-code-ide-org-test-queue-round-trips-every-kind ()
   "Every event kind parses back with its fields and ordering intact."
   (claude-code-ide-org-test--with-queue
@@ -5088,11 +5421,11 @@ for the whole pass, however many sessions it touches."
                    (setq calls (1+ calls))
                    (format "stamp-%d" calls))))
         (claude-code-ide-org--review-record-applied
-         (list (list :events (list (list :ts-string "2026-08-07T09:00:00-0500"
+         (list (list :events (list (list :key "2026-08-07T09:00:00-0500"
                                          :session-id "sess-a")
-                                   (list :ts-string "2026-08-07T09:05:00-0500"
+                                   (list :key "2026-08-07T09:05:00-0500"
                                          :session-id "sess-a")))
-               (list :events (list (list :ts-string "2026-08-07T10:00:00-0500"
+               (list :events (list (list :key "2026-08-07T10:00:00-0500"
                                          :session-id "sess-b"))))))
       (should (= 1 calls)))
     (should (equal '("stamp-1" "stamp-1" "stamp-1")
@@ -5105,7 +5438,7 @@ for the whole pass, however many sessions it touches."
     ;; And the real path writes the queue's own timestamp format, so a
     ;; stamp and an event `ts' are comparable without conversion.
     (claude-code-ide-org--review-record-applied
-     (list (list :events (list (list :ts-string "2026-08-07T11:00:00-0500"
+     (list (list :events (list (list :key "2026-08-07T11:00:00-0500"
                                      :session-id "sess-c")))))
     (should (string-match-p
              "\\`[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}T[0-9]\\{2\\}:[0-9]\\{2\\}:[0-9]\\{2\\}[-+][0-9]\\{4\\}\\'"
@@ -5589,6 +5922,112 @@ marked their lines."
           (should remainder)
           (should-not (plist-get remainder :dismiss))
           (should-not (plist-get remainder :dismiss-reason)))))))
+
+(defun claude-code-ide-org-test--narrow-and-take-remainder (flags)
+  "Narrow sess-a's span, set up with FLAGS, to 09:05-09:10; return the leftover.
+Drives the real `e' command, as the dismissed-span test above does."
+  (claude-code-ide-org-test--with-queue
+    (apply #'claude-code-ide-org-test--queue-write "sess-a"
+           (list (claude-code-ide-org-test--queue-event
+                  "2026-08-13T09:05:00-0500" "resume" nil nil "sess-a")
+                 (claude-code-ide-org-test--queue-event
+                  "2026-08-13T09:10:00-0500" "pause" nil nil "sess-a")
+                 (claude-code-ide-org-test--queue-event
+                  "2026-08-13T09:20:00-0500" "resume" nil nil "sess-a")
+                 (claude-code-ide-org-test--queue-event
+                  "2026-08-13T09:25:00-0500" "pause" nil nil "sess-a")))
+    (claude-code-ide-org-test--with-review-buffer
+        (claude-code-ide-org--review-items-from-queue)
+      (let* ((items claude-code-ide-org--review-items)
+             (span (seq-find (lambda (i) (plist-get i :unassigned)) items)))
+        (should span)
+        (while flags
+          (plist-put span (pop flags) (pop flags)))
+        (claude-code-ide-org-test--goto-nth-item (seq-position items span))
+        (cl-letf (((symbol-function 'read-string)
+                   (lambda (prompt &optional _initial &rest _)
+                     (if (string-prefix-p "Start" prompt)
+                         "[2026-08-13 Thu 09:05]"
+                       "[2026-08-13 Thu 09:10]"))))
+          (claude-code-ide-org-review-edit-interval))
+        (let ((remainder (seq-find (lambda (i) (not (eq i span)))
+                                   claude-code-ide-org--review-items)))
+          (should remainder)
+          remainder)))))
+
+(ert-deftest claude-code-ide-org-test-remainder-drops-the-humans-flags ()
+  "A narrowed span's leftover carries none of the human's decisions
+(TODO.org :ID: 187a87b4).
+
+The copy reset only :marked, :dismiss, :dismiss-reason and :suggested,
+so `:active' wrote the leftover's agent time as the human's attention,
+`:claimed' wrote it as one solid interval, and `:edited'/`:note-edited'
+made `g' ask about edits nobody made.  A note the human typed described
+the span they kept, so it does not travel either."
+  (let ((remainder (claude-code-ide-org-test--narrow-and-take-remainder
+                    (list :active t :edited t :claimed t :note-edited t
+                          :auto-marked t :note "what I was doing then"))))
+    (dolist (flag '(:active :edited :claimed :note-edited :auto-marked))
+      (should-not (plist-get remainder flag)))
+    (should-not (plist-get remainder :note))))
+
+(ert-deftest claude-code-ide-org-test-remainder-keeps-the-queues-own-note ()
+  "A note the queue suggested -- the clock_in label, never edited -- is
+not the human's, and the leftover keeps it (the user, 2026-10-28)."
+  (let ((remainder (claude-code-ide-org-test--narrow-and-take-remainder
+                    (list :note "queue clock_in label"))))
+    (should (equal "queue clock_in label" (plist-get remainder :note)))))
+
+(ert-deftest claude-code-ide-org-test-remainders-sit-beside-their-original ()
+  "A narrowed span's leftovers are placed beside it, keeping the list in
+time order (TODO.org :ID: aa7edd6c).
+
+They were appended to the end of `--review-items', which is
+chronological by contract -- apply writes and replays in list order --
+so a leftover was drawn at the far end of the buffer from the span just
+narrowed, where `s', a pure reversal of the view, could not bring it
+back.  Narrowed in its middle, the span here leaves one leftover on each
+side, and an item later than all of them must stay last."
+  (claude-code-ide-org-test--with-queue
+    (apply #'claude-code-ide-org-test--queue-write "sess-a"
+           (list (claude-code-ide-org-test--queue-event
+                  "2026-08-13T09:00:00-0500" "resume" nil nil "sess-a")
+                 (claude-code-ide-org-test--queue-event
+                  "2026-08-13T09:02:00-0500" "pause" nil nil "sess-a")
+                 (claude-code-ide-org-test--queue-event
+                  "2026-08-13T09:05:00-0500" "resume" nil nil "sess-a")
+                 (claude-code-ide-org-test--queue-event
+                  "2026-08-13T09:10:00-0500" "pause" nil nil "sess-a")
+                 (claude-code-ide-org-test--queue-event
+                  "2026-08-13T09:12:00-0500" "resume" nil nil "sess-a")
+                 (claude-code-ide-org-test--queue-event
+                  "2026-08-13T09:14:00-0500" "pause" nil nil "sess-a")
+                 (claude-code-ide-org-test--queue-event
+                  "2026-08-13T11:00:00-0500" "todo" "id-b" "DONE" "sess-a")))
+    (claude-code-ide-org-test--with-review-buffer
+        (claude-code-ide-org--review-items-from-queue)
+      (let* ((items claude-code-ide-org--review-items)
+             (span (seq-find (lambda (i) (plist-get i :unassigned)) items))
+             (later (seq-find (lambda (i) (eq (plist-get i :type) 'state)) items)))
+        (should span)
+        (should later)
+        (should (= 6 (length (plist-get span :events))))
+        (claude-code-ide-org-test--goto-nth-item (seq-position items span))
+        (cl-letf (((symbol-function 'read-string)
+                   (lambda (prompt &optional _initial &rest _)
+                     (if (string-prefix-p "Start" prompt)
+                         "[2026-08-13 Thu 09:05]"
+                       "[2026-08-13 Thu 09:10]"))))
+          (claude-code-ide-org-review-edit-interval))
+        (let* ((now claude-code-ide-org--review-items)
+               (pos (seq-position now span)))
+          (should (= 4 (length now)))
+          (should (= 1 pos))
+          (should (equal "09:00" (format-time-string
+                                  "%H:%M" (plist-get (nth 0 now) :start))))
+          (should (equal "09:12" (format-time-string
+                                  "%H:%M" (plist-get (nth 2 now) :start))))
+          (should (eq later (nth 3 now))))))))
 
 (ert-deftest claude-code-ide-org-test-no-zero-width-remainder ()
   "A single leftover guidepost is not offered as a zero-width remainder.
@@ -6488,14 +6927,40 @@ direction."
                              (list run)
                              (list (cons (date-to-time (concat "2026-08-06T" from "-0500"))
                                          (date-to-time (concat "2026-08-06T" to "-0500")))))))))
-    ;; Straddled: two pieces, not zero.
-    (should (equal '("10:00-10:20" "10:40-11:00") (funcall sub "10:20:00" "10:40:00")))
+    ;; Straddled: two pieces, not zero.  A recorded line ending 10:40
+    ;; covers up to 10:41:00, since org truncated its real end to the
+    ;; minute (TODO.org :ID: 6c969cbd), so the later piece starts there.
+    (should (equal '("10:00-10:20" "10:41-11:00") (funcall sub "10:20:00" "10:40:00")))
     ;; Wholly covered: nothing left -- this is how a replay writes nothing.
     (should-not (funcall sub "09:00:00" "12:00:00"))
-    ;; Overlapping one end: the uncovered remainder only.
-    (should (equal '("10:30-11:00") (funcall sub "09:00:00" "10:30:00")))
+    ;; Overlapping one end: the uncovered remainder only, from the end of
+    ;; the recorded minute.
+    (should (equal '("10:31-11:00") (funcall sub "09:00:00" "10:30:00")))
     ;; Disjoint: untouched.
     (should (equal '("10:00-11:00") (funcall sub "12:00:00" "13:00:00")))))
+
+(ert-deftest claude-code-ide-org-test-subtract-intervals-replay-of-a-seconds-end-writes-nothing ()
+  "A run whose end has seconds, replayed against its own written line,
+leaves nothing to write (TODO.org :ID: 6c969cbd).
+
+The line holds minutes only: a run ending 10:30:20 was written as
+ending 10:30, so subtracting it left the twenty seconds after 10:30,
+and the idle floor promoted that to an extra [10:30]--[10:31] line on
+every replay.  A genuine piece past the recorded minute is still
+written: the widening covers the truncation and nothing more."
+  (let* ((at (lambda (hms) (date-to-time (concat "2026-11-13T" hms "-0600"))))
+         (fmt (lambda (i) (concat (format-time-string "%H:%M" (car i)) "-"
+                                  (format-time-string "%H:%M" (cdr i)))))
+         (written (cons (funcall at "10:00:00") (funcall at "10:30:00")))
+         (replay (lambda (end)
+                   (mapcar fmt (claude-code-ide-org--apply-idle-floor
+                                (claude-code-ide-org--subtract-intervals
+                                 (list (cons (funcall at "10:00:00") (funcall at end)))
+                                 (list written))
+                                0)))))
+    (should-not (funcall replay "10:30:20"))
+    (should-not (funcall replay "10:30:59"))
+    (should (equal '("10:31-10:32") (funcall replay "10:31:40")))))
 
 (ert-deftest claude-code-ide-org-test-apply-yields-to-a-hand-clocked-interval ()
   "Apply must not double count against a CLOCK line the human wrote.
@@ -7576,7 +8041,7 @@ clock pairs are authoritative, human guideposts become suggested spans."
                  (claude-code-ide-org-test--queue-event
                   "2026-08-06T09:10:00-0500" "pause")))
     (claude-code-ide-org--review-record-applied
-     (list (list :events (list (list :ts-string "2026-08-06T09:05:00-0500"
+     (list (list :events (list (list :key "2026-08-06T09:05:00-0500"
                                      :session-id "sess-a")))))
     (should (equal (mapcar (lambda (e) (plist-get e :ts-string))
                            (claude-code-ide-org--queue-events))
@@ -7962,7 +8427,7 @@ on it)."
   (let ((runs 0))
     (cl-letf (((symbol-function 'claude-code-ide-org--ceremony-due-p) (lambda () t))
               ((symbol-function 'claude-code-ide-org-ceremony-finish)
-               (lambda () (setq runs (1+ runs)))))
+               (lambda (&rest _) (setq runs (1+ runs)))))
       (with-temp-buffer
         (claude-code-ide-org-review-mode)
         (setq claude-code-ide-org--review-pass-open t)
@@ -8196,6 +8661,82 @@ watermark that only dismissed, is not."
       (delete-file (expand-file-name "c.applied" archive))
       (funcall write (expand-file-name "d.applied" dir) now)
       (should (claude-code-ide-org--ceremony-reviewed-today-p)))))
+
+;;; Scoped, mtime-prefiltered apply watermarks (TODO.org :ID: 2f4c04a1)
+
+(defmacro claude-code-ide-org-test--with-two-project-watermarks (&rest body)
+  "Two projects and a scratch queue: session sa ran in A and sb in B,
+each with one event; sb's watermark records a pass dated now.  Binds
+`qdir' and `a-root'."
+  (declare (indent 0))
+  `(claude-code-ide-org-test--with-two-projects
+     (let* ((qdir (make-temp-file "cciorg-wm-queue" t))
+            (claude-code-ide-org-queue-directory qdir)
+            (a-root (file-name-directory a-todo))
+            (now (format-time-string "%Y-%m-%dT%H:%M:%S%z")))
+       (unwind-protect
+           (progn
+             (dolist (pair (list (cons "sa" a-root) (cons "sb" b-root)))
+               (with-temp-file (expand-file-name (concat (car pair) ".jsonl") qdir)
+                 (insert (claude-code-ide-org-test--queue-event
+                          "2026-12-09T09:00:00-0600" "todo" "x" "DOING"
+                          (car pair) nil nil nil (cdr pair))
+                         "\n")))
+             (with-temp-file (expand-file-name "sb.applied" qdir)
+               (insert (format "{\"applied\":{\"2026-12-09T09:00:00-0600\":\"%s\"}}" now)))
+             ,@body)
+         (delete-directory qdir t)))))
+
+(ert-deftest claude-code-ide-org-test-applied-today-is-scoped-to-the-project ()
+  "B's apply today is not evidence A's pass ran: under A's scope only
+watermarks whose session ran in A count (TODO.org :ID: 2f4c04a1)."
+  (claude-code-ide-org-test--with-two-project-watermarks
+    (let ((claude-code-ide-org--report-scope a-root))
+      (should-not (claude-code-ide-org--applied-today-p)))
+    (let ((claude-code-ide-org--report-scope b-root))
+      (should (claude-code-ide-org--applied-today-p)))
+    (should (claude-code-ide-org--applied-today-p))))
+
+(ert-deftest claude-code-ide-org-test-applied-today-opens-only-todays-watermarks ()
+  "A watermark not modified today is never parsed, whatever it says: of
+two, only the one touched today reaches the reader (TODO.org :ID:
+2f4c04a1)."
+  (claude-code-ide-org-test--with-two-project-watermarks
+    (let ((stale (expand-file-name "sb.applied" qdir))
+          (reads nil))
+      (set-file-times stale (time-subtract nil (days-to-time 2)))
+      (cl-letf* ((real (symbol-function 'claude-code-ide-org--queue-watermark-data))
+                 ((symbol-function 'claude-code-ide-org--queue-watermark-data)
+                  (lambda (&rest args) (push args reads) (apply real args))))
+        (should-not (claude-code-ide-org--applied-today-p))
+        (should-not reads)
+        (with-temp-file (expand-file-name "sa.applied" qdir)
+          (insert "{\"applied\":{}}"))
+        (should-not (claude-code-ide-org--applied-today-p))
+        (should (= (length reads) 1))))))
+
+(ert-deftest claude-code-ide-org-test-applied-today-skips-an-unreadable-watermark ()
+  "A watermark that will not parse is skipped, never counted as applied,
+and does not stop the others being read (TODO.org :ID: 2f4c04a1)."
+  (claude-code-ide-org-test--with-two-project-watermarks
+    (with-temp-file (expand-file-name "sa.applied" qdir) (insert "{not json"))
+    (should (claude-code-ide-org--applied-today-p))
+    (delete-file (expand-file-name "sb.applied" qdir))
+    (should-not (claude-code-ide-org--applied-today-p))))
+
+(ert-deftest claude-code-ide-org-test-attention-target-follows-the-report-scope ()
+  "Under B's scope the attention heading is B's, not the capture
+default's refused (TODO.org :ID: 2f4c04a1, plan step 4): a consumer's
+session start used to find no attention heading at all."
+  (claude-code-ide-org-test--with-two-projects
+    (let ((claude-code-ide-org-review-attention-heading "Review attention"))
+      (with-temp-file b-todo
+        (insert "#+TODO: TODO | DONE\n\n* Review attention\n"))
+      (let ((claude-code-ide-org--report-scope b-root))
+        (let ((m (claude-code-ide-org--review-attention-target)))
+          (should m)
+          (should (equal (file-truename (buffer-file-name (marker-buffer m)))
+                         (file-truename b-todo))))))))
 
 (ert-deftest claude-code-ide-org-test-review-apply-reports-unresolvable-id ()
   "A bad :ID: is reported, not thrown, and does not count as applied."
@@ -8719,6 +9260,134 @@ difference is always empty after a sort and once read \"0 moved\" over a
           (second (claude-code-ide-org-sort-by-created file)))
       (should (string-match-p "0 moved" second))
       (should (equal once (claude-code-ide-org-test--disk-contents file))))))
+
+(defun claude-code-ide-org-test--unsaved-edit (file)
+  "Make an unsaved edit at the end of FILE's buffer; return the buffer's text."
+  (with-current-buffer (find-file-noselect file)
+    (goto-char (point-max))
+    (insert "an unsaved edit\n")
+    (should (buffer-modified-p))
+    (buffer-string)))
+
+(ert-deftest claude-code-ide-org-test-sort-by-created-refuses-a-busy-file ()
+  "The sort signals on a buffer with unsaved edits and touches nothing
+(TODO.org :ID: 254308f7).  It reordered the half-edited buffer and saved
+it, so a session later committed the human's unfinished edit."
+  (claude-code-ide-org-test--with-unsorted-file
+    (let ((disk (claude-code-ide-org-test--disk-contents file))
+          (text (claude-code-ide-org-test--unsaved-edit file)))
+      (should-error (claude-code-ide-org-sort-by-created file) :type 'user-error)
+      (with-current-buffer (get-file-buffer file)
+        (should (equal text (buffer-string)))
+        (should (buffer-modified-p)))
+      (should (equal disk (claude-code-ide-org-test--disk-contents file)))
+      ;; A dry run writes nothing, so it still answers.
+      (should (stringp (claude-code-ide-org-sort-by-created file t))))))
+
+(ert-deftest claude-code-ide-org-test-sort-datetree-refuses-a-busy-file ()
+  "DONE.org's sort refuses an unsaved buffer the same way."
+  (claude-code-ide-org-test--with-heading
+    (claude-code-ide-org-test--datetree-fixture
+     archive-file
+     (concat "* 2026\n"
+             "** 2026-09 September\n*** 2026-09-01 Tuesday\n"
+             "** 2026-11 November\n*** 2026-11-13 Friday\n"))
+    (let ((disk (claude-code-ide-org-test--disk-contents archive-file))
+          (text (claude-code-ide-org-test--unsaved-edit archive-file)))
+      (unwind-protect
+          (progn
+            (should-error (claude-code-ide-org-sort-datetree-descending archive-file)
+                          :type 'user-error)
+            (with-current-buffer (get-file-buffer archive-file)
+              (should (equal text (buffer-string)))
+              (should (buffer-modified-p)))
+            (should (equal disk (claude-code-ide-org-test--disk-contents archive-file))))
+        (with-current-buffer (get-file-buffer archive-file)
+          (set-buffer-modified-p nil))))))
+
+(ert-deftest claude-code-ide-org-test-ceremony-reports-a-busy-sort-failed ()
+  "Should a busy file reach the steps anyway, the refused sort is reported
+FAILED, which holds the repeater.  A returned \"skipped\" would print as
+ok and advance it, and the sort would wait a day (TODO.org :ID: 254308f7)."
+  (claude-code-ide-org-test--with-unsorted-file
+    (claude-code-ide-org-test--unsaved-edit file)
+    (cl-letf (((symbol-function 'claude-code-ide-org-refresh-slice) (lambda (&rest _) 0))
+              ((symbol-function 'claude-code-ide-org-consolidate-all-drawers) (lambda () 0))
+              ((symbol-function 'claude-code-ide-org-normalize-heading-separation)
+               (lambda (&rest _) 0))
+              ((symbol-function 'claude-code-ide-org-archive-finished) (lambda (&rest _) 0))
+              ((symbol-function 'claude-code-ide-org-sort-datetree-descending)
+               (lambda (&rest _) 0)))
+      (let ((sorted (assoc "sorted" (claude-code-ide-org--ceremony-run-steps file))))
+        (should (claude-code-ide-org--ceremony-step-failed-p sorted))
+        (should (string-match-p "TODO.org has unsaved changes" (cddr sorted)))))))
+
+(defmacro claude-code-ide-org-test--with-recorded-ceremony (&rest body)
+  "Run BODY with every ceremony step, the stamp and the advance recorded.
+CALLED lists the step and stamp names that ran."
+  (declare (indent 0))
+  `(let (called)
+     (cl-letf (((symbol-function 'claude-code-ide-org-refresh-slice)
+                (lambda (&rest _) (push "slices" called) 0))
+               ((symbol-function 'claude-code-ide-org-consolidate-all-drawers)
+                (lambda (&rest _) (push "drawers" called) 0))
+               ((symbol-function 'claude-code-ide-org-normalize-heading-separation)
+                (lambda (&rest _) (push "spacing" called) 0))
+               ((symbol-function 'claude-code-ide-org-archive-finished)
+                (lambda (&rest _) (push "archived" called) 0))
+               ((symbol-function 'claude-code-ide-org-sort-by-created)
+                (lambda (&rest _) (push "sorted" called) 0))
+               ((symbol-function 'claude-code-ide-org-sort-datetree-descending)
+                (lambda (&rest _) (push "datetree" called) 0))
+               ((symbol-function 'claude-code-ide-org-mark-ceremony-done)
+                (lambda (&optional _s) (push "stamped" called) nil))
+               ((symbol-function 'claude-code-ide-org--ceremony-due-p) (lambda () t))
+               ((symbol-function 'claude-code-ide-org--ceremony-advance-repeater)
+                (lambda () (push "advanced" called) t)))
+       ,@body)))
+
+(ert-deftest claude-code-ide-org-test-ceremony-finish-runs-nothing-on-a-busy-file ()
+  "The bury runs no step while the tracker holds unsaved edits, stamps
+nothing and holds the repeater (TODO.org :ID: 254308f7).  It ran every
+step, and the spacing and archive steps saved the human's edit."
+  (claude-code-ide-org-test--with-unsorted-file
+    (let ((text (claude-code-ide-org-test--unsaved-edit file)))
+      (claude-code-ide-org-test--with-recorded-ceremony
+        (let ((summary (claude-code-ide-org-ceremony-finish)))
+          (should (string-match-p "steps: SKIPPED (TODO.org has unsaved changes" summary))
+          (should (string-match-p "repeater: held" summary))
+          (should-not called)))
+      (with-current-buffer (get-file-buffer file)
+        (should (equal text (buffer-string)))
+        (should (buffer-modified-p))))))
+
+(ert-deftest claude-code-ide-org-test-ceremony-finish-runs-nothing-on-a-busy-archive ()
+  "DONE.org counts too, tracked or not: the archive and datetree steps
+write it."
+  (claude-code-ide-org-test--with-unsorted-file
+    (let ((done (expand-file-name "DONE.org" dir)))
+      (with-current-buffer (find-file-noselect file)
+        (setq-local org-archive-location "DONE.org::datetree/"))
+      (with-temp-file done (insert "* 2026\n"))
+      (claude-code-ide-org-test--unsaved-edit done)
+      (unwind-protect
+          (claude-code-ide-org-test--with-recorded-ceremony
+            (should (string-match-p "steps: SKIPPED (DONE.org has unsaved changes"
+                                    (claude-code-ide-org-ceremony-finish)))
+            (should-not called))
+        (let ((buf (get-file-buffer done)))
+          (when buf
+            (with-current-buffer buf (set-buffer-modified-p nil))
+            (kill-buffer buf)))))))
+
+(ert-deftest claude-code-ide-org-test-ceremony-finish-runs-every-step-when-saved ()
+  "With nothing busy the bury runs all six steps, stamps and advances."
+  (claude-code-ide-org-test--with-unsorted-file
+    (claude-code-ide-org-test--with-recorded-ceremony
+      (should (string-match-p "repeater: advanced" (claude-code-ide-org-ceremony-finish)))
+      (should (equal '("slices" "drawers" "spacing" "archived" "sorted" "datetree"
+                       "stamped" "advanced")
+                     (reverse called))))))
 
 (ert-deftest claude-code-ide-org-test-sort-keeps-subtrees-with-their-parents ()
   "A child must travel with its heading, or sorting silently reparents work."
@@ -9638,7 +10307,7 @@ queue events -- equal in content, empty of the decision."
                            :events nil))
            (doomed (list :type 'state :id id :ts (current-time)
                          :from "TODO" :to "DOING"
-                         :events (list (list :ts-string "2026-08-15T09:00:00-0500"
+                         :events (list (list :key "2026-08-15T09:00:00-0500"
                                              :session-id "sess-x")))))
       (unwind-protect
           (with-current-buffer review
@@ -9672,7 +10341,7 @@ queue events -- equal in content, empty of the decision."
 (defun claude-code-ide-org-test--review-state (to &optional id session)
   "A state item queued -> TO under ID, carrying one event from SESSION."
   (list :type 'state :id id :ts (current-time) :from "TODO" :to to
-        :events (list (list :ts-string (format "2026-10-10T09:00:%02d-0500"
+        :events (list (list :key (format "2026-10-10T09:00:%02d-0500"
                                                (random 60))
                             :session-id (or session "sess-x")))))
 
@@ -14413,6 +15082,141 @@ session start then found nothing due and never archived."
       (should-not (equal (substring overdue 0 10) (funcall scheduled a-todo)))
       (should (equal (substring overdue 0 10) (funcall scheduled b-todo)))))))
 
+(defmacro claude-code-ide-org-test--with-bury-ceremony (a-days b-days failed-in &rest body)
+  "Two projects whose ceremony repeaters sit A-DAYS and B-DAYS from today,
+the steps stubbed to record their calls in `steps' and the stamp in
+`stamped'; BODY runs after a bury of a review buffer with a pass open.
+A is the capture target, so A's are the steps a bury acts on.  FAILED-IN,
+`a' or `b' or nil, is the project whose one item failed to apply in the
+pass.  Binds `scheduled', a function returning a file's SCHEDULED date."
+  (declare (indent 3))
+  `(claude-code-ide-org-test--with-two-projects
+     (let ((steps nil) (stamped nil))
+       (dolist (pair (list (cons a-todo ,a-days) (cons b-todo ,b-days)))
+         (with-temp-file (car pair)
+           (insert "#+TODO: TODO | DONE\n\n* TODO Archive closed tasks daily\n"
+                   "SCHEDULED: <" (claude-code-ide-org-test--org-date (cdr pair))
+                   " ++1d>\n:PROPERTIES:\n:KIND:     ceremony\n:END:\n")))
+       (cl-letf (((symbol-function 'claude-code-ide-org-refresh-slice)
+                  (lambda (&rest _) (push 'slices steps) 0))
+                 ((symbol-function 'claude-code-ide-org-consolidate-all-drawers)
+                  (lambda () (push 'drawers steps) 0))
+                 ((symbol-function 'claude-code-ide-org-normalize-heading-separation)
+                  (lambda (&rest _) (push 'spacing steps) 0))
+                 ((symbol-function 'claude-code-ide-org-archive-finished)
+                  (lambda (&rest _) (push 'archived steps) 0))
+                 ((symbol-function 'claude-code-ide-org-sort-by-created)
+                  (lambda (&rest _) (push 'sorted steps) 0))
+                 ((symbol-function 'claude-code-ide-org-sort-datetree-descending)
+                  (lambda (&rest _) (push 'datetree steps) 0))
+                 ((symbol-function 'claude-code-ide-org--ceremony-done-today-p) #'ignore)
+                 ((symbol-function 'claude-code-ide-org-mark-ceremony-done)
+                  (lambda (&optional s) (setq stamped (or s t)))))
+         (with-temp-buffer
+           (claude-code-ide-org-review-mode)
+           (setq claude-code-ide-org--review-pass-open t)
+           (setq-local claude-code-ide-org--review-failed-items
+                       (pcase ,failed-in
+                         ('a (list (list :events (list (list :cwd (file-name-directory a-todo))))))
+                         ('b (list (list :events (list (list :cwd b-root)))))))
+           (claude-code-ide-org--review-attention-on-quit)))
+       (let ((scheduled (lambda (f)
+                          (with-temp-buffer
+                            (insert-file-contents f)
+                            (and (re-search-forward "SCHEDULED: <\\([0-9-]+\\)" nil t)
+                                 (match-string 1))))))
+         ,@body))))
+
+(ert-deftest claude-code-ide-org-test-bury-ignores-another-projects-overdue-ceremony ()
+  "Another project's overdue ceremony does not make a bury run this one's.
+
+TODO.org :ID: 70b47b8f: the bury asked the due check unscoped, so B's
+overdue heading made it run A's steps, which archived two of A's
+headings a day early.  The steps act on A, so due is decided for A: A
+is not due, so no step runs, B's repeater is left for B's own session
+start, and the bury takes the not-due branch and stamps the pass."
+  (claude-code-ide-org-test--with-bury-ceremony 2 -3 nil
+    (should-not steps)
+    (should (equal (substring (claude-code-ide-org-test--org-date -3) 0 10)
+                   (funcall scheduled b-todo)))
+    (should (equal (substring (claude-code-ide-org-test--org-date 2) 0 10)
+                   (funcall scheduled a-todo)))
+    (should (equal stamped "steps ran at session start; review buffer buried\n"))))
+
+(ert-deftest claude-code-ide-org-test-bury-runs-its-own-projects-overdue-ceremony ()
+  "A bury still runs the ceremony when its own project's is overdue, and
+advances only that repeater (TODO.org :ID: 70b47b8f).  The guard on
+the other side of the scoping: confining the due check must not stop
+it seeing the project the steps act on."
+  (claude-code-ide-org-test--with-bury-ceremony -3 2 nil
+    (should (equal (reverse steps) '(slices drawers spacing archived sorted datetree)))
+    (should-not (equal (substring (claude-code-ide-org-test--org-date -3) 0 10)
+                       (funcall scheduled a-todo)))
+    (should (equal (substring (claude-code-ide-org-test--org-date 2) 0 10)
+                   (funcall scheduled b-todo)))))
+
+;;; One ceremony stamp per project, held on an apply failure (TODO.org :ID: 0e2f2e2f)
+
+(ert-deftest claude-code-ide-org-test-bury-holds-the-stamp-on-its-projects-apply-failure ()
+  "A pass that left one of A's items failed runs A's steps and advances
+A's repeater, but writes no stamp, so the next session start reports
+the ceremony unfinished (TODO.org :ID: 0e2f2e2f)."
+  (claude-code-ide-org-test--with-bury-ceremony -3 2 'a
+    (should (equal (reverse steps) '(slices drawers spacing archived sorted datetree)))
+    (should-not (equal (substring (claude-code-ide-org-test--org-date -3) 0 10)
+                       (funcall scheduled a-todo)))
+    (should-not stamped)))
+
+(ert-deftest claude-code-ide-org-test-bury-holds-the-not-due-stamp-on-an-apply-failure ()
+  "Not due, the bury's stamp branch is held by an apply failure in its
+project too: the steps ran at session start, but the pass did not
+finish (TODO.org :ID: 0e2f2e2f)."
+  (claude-code-ide-org-test--with-bury-ceremony 2 2 'a
+    (should-not steps)
+    (should-not stamped)))
+
+(ert-deftest claude-code-ide-org-test-bury-stamps-despite-another-projects-failure ()
+  "A failure in B's item does not hold A's stamp: the pass A's bury
+closes was clean for A (TODO.org :ID: 0e2f2e2f)."
+  (claude-code-ide-org-test--with-bury-ceremony -3 2 'b
+    (should (equal (reverse steps) '(slices drawers spacing archived sorted datetree)))
+    (should stamped)))
+
+(ert-deftest claude-code-ide-org-test-ceremony-stamp-is-per-project ()
+  "A's stamp leaves B's ceremony unstamped, so B's session start still
+reports it (TODO.org :ID: 0e2f2e2f): one global file let one project's
+bury silence every other project's report for the day."
+  (claude-code-ide-org-test--with-two-projects
+    (let ((claude-code-ide-org-queue-directory
+           (make-temp-file "cciorg-stamp-queue" t))
+          (a-root (file-name-directory a-todo)))
+      (unwind-protect
+          (progn
+            (let ((claude-code-ide-org--report-scope a-root))
+              (claude-code-ide-org-mark-ceremony-done "A's pass\n")
+              (should (claude-code-ide-org--ceremony-done-today-p)))
+            (let ((claude-code-ide-org--report-scope b-root))
+              (should-not (claude-code-ide-org--ceremony-done-today-p))
+              (should (claude-code-ide-org--ceremony-status)))
+            ;; Unscoped, the stamp is the capture target's: A's.
+            (should (claude-code-ide-org--ceremony-done-today-p))
+            (should-not (file-exists-p
+                         (expand-file-name "ceremony-last-run"
+                                           claude-code-ide-org-queue-directory))))
+        (delete-directory claude-code-ide-org-queue-directory t)))))
+
+(ert-deftest claude-code-ide-org-test-review-failures-are-kept-for-the-pass ()
+  "The pass's failed items accumulate across applies, and one that a
+later apply lands leaves the list (TODO.org :ID: 0e2f2e2f)."
+  (with-temp-buffer
+    (claude-code-ide-org-review-mode)
+    (let ((x (list :id "x")) (y (list :id "y")))
+      (claude-code-ide-org--review-note-failures (list :failed (list x) :items nil))
+      (claude-code-ide-org--review-note-failures (list :failed (list y) :items nil))
+      (should (equal (length claude-code-ide-org--review-failed-items) 2))
+      (claude-code-ide-org--review-note-failures (list :failed nil :items (list x)))
+      (should (equal claude-code-ide-org--review-failed-items (list y))))))
+
 (ert-deftest claude-code-ide-org-test-session-start-payload-carries-both-reports ()
   "One hook, one payload, either half optional.
 
@@ -16312,6 +17116,163 @@ what makes the difference and that turning the gate off removes it."
         (claude-code-ide-org--apply-notification-status-advice)
         (should (= 202 (answer)))))))
 
+;;; Browser origins refused (TODO.org :ID: d7b2f50f) ----------------------
+
+(defmacro claude-code-ide-org-test--with-origin-sockets (&rest body)
+  "Run BODY with upstream's on-open replaced by a recorder and sockets faked.
+Binds `opened' (sockets upstream saw) and `closed' (sockets closed), and
+restores the advice and the original function afterwards."
+  (declare (indent 0))
+  `(progn
+     (require 'claude-code-ide-mcp)
+     (require 'websocket)
+     (let ((opened nil) (closed nil)
+           (orig (symbol-function 'claude-code-ide-mcp--on-open))
+           (had-switch claude-code-ide-org-refuse-browser-origins))
+       (unwind-protect
+           (cl-letf (((symbol-function 'websocket-close)
+                      (lambda (ws) (push ws closed))))
+             (advice-remove 'claude-code-ide-mcp--on-open
+                            #'claude-code-ide-org--refuse-origin-on-open)
+             (fset 'claude-code-ide-mcp--on-open
+                   (lambda (ws) (push ws opened)))
+             ,@body)
+         (advice-remove 'claude-code-ide-mcp--on-open
+                        #'claude-code-ide-org--refuse-origin-on-open)
+         (fset 'claude-code-ide-mcp--on-open orig)
+         (setq claude-code-ide-org-refuse-browser-origins had-switch)
+         (claude-code-ide-org--apply-origin-refusal-advice)))))
+
+(ert-deftest claude-code-ide-org-test-origin-socket-closed-and-upstream-not-called ()
+  "A socket carrying an Origin is closed and upstream never sees it; one
+without goes straight through.  The off case is the discriminating
+control: with the switch nil the same Origin reaches upstream."
+  (claude-code-ide-org-test--with-origin-sockets
+    (let ((claude-code-ide-org-refuse-browser-origins t)
+          (evil (websocket-inner-create :url "ws://x" :conn "c"
+                                :origin "https://evil.example.com"))
+          (own (websocket-inner-create :url "ws://x" :conn "c")))
+      (claude-code-ide-org--apply-origin-refusal-advice)
+      (claude-code-ide-mcp--on-open evil)
+      (should (equal (list evil) closed))
+      (should-not opened)
+      (claude-code-ide-mcp--on-open own)
+      (should (equal (list own) opened))
+      (should (equal (list evil) closed))
+      ;; Idempotent: applying twice does not stack.
+      (claude-code-ide-org--apply-origin-refusal-advice)
+      (setq opened nil closed nil)
+      (claude-code-ide-mcp--on-open evil)
+      (should (= 1 (length closed)))
+      ;; Off: the advice is gone and upstream's handler sees the Origin.
+      (setq claude-code-ide-org-refuse-browser-origins nil)
+      (claude-code-ide-org--apply-origin-refusal-advice)
+      (setq opened nil closed nil)
+      (claude-code-ide-mcp--on-open evil)
+      (should (equal (list evil) opened))
+      (should-not closed))))
+
+(ert-deftest claude-code-ide-org-test-refused-origin-leaves-session-client ()
+  "A refused socket never becomes the session's client, and its close
+leaves the real client as it was.  Driven through the real upstream
+on-open and on-close with a session already holding a client."
+  (require 'claude-code-ide-mcp)
+  (require 'websocket)
+  (let* ((real (websocket-inner-create
+                :url "ws://x" :conn "websocket server on port 4242 <real>"))
+         (evil (websocket-inner-create
+                :url "ws://x" :conn "websocket server on port 4242 <evil>"
+                :origin "https://evil.example.com"))
+         (session (make-claude-code-ide-mcp-session
+                   :project-dir "/tmp/origin-test/" :port 4242 :client real))
+         (claude-code-ide-mcp--sessions (make-hash-table :test 'equal))
+         (claude-code-ide-org-refuse-browser-origins t)
+         (closed nil)
+         (logged nil))
+    (puthash "/tmp/origin-test/" session claude-code-ide-mcp--sessions)
+    (unwind-protect
+        (cl-letf (((symbol-function 'websocket-close)
+                   (lambda (ws)
+                     (push ws closed)
+                     (claude-code-ide-mcp--on-close ws)))
+                  ((symbol-function 'websocket-ready-state)
+                   (lambda (_ws) 'open))
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args)
+                     (push (apply #'format fmt args) logged))))
+          (claude-code-ide-org--apply-origin-refusal-advice)
+          (claude-code-ide-mcp--on-open evil)
+          (should (equal (list evil) closed))
+          (should (eq real (claude-code-ide-mcp-session-client session)))
+          ;; One line naming the origin and the port, not the struct.
+          (should (equal '("claude-code-ide-org: refused WebSocket with Origin https://evil.example.com on port 4242")
+                         logged)))
+      (claude-code-ide-org--apply-origin-refusal-advice))))
+
+(ert-deftest claude-code-ide-org-test-http-origin-and-foreign-host-refused ()
+  "A tools-server POST carrying an Origin, or a Host that is not this
+machine's loopback on the server's port, is answered 403 and nothing is
+dispatched; localhost, 127.0.0.1 and [::1] on the right port reach the
+dispatcher.  Driven through upstream's real handle-post and web-server's
+request class, with only the socket writes and the dispatch stubbed.
+The off case is the discriminating control: with the switch nil the
+same Origin is dispatched (TODO.org :ID: 8c4a3aea)."
+  (require 'web-server)
+  (require 'claude-code-ide-mcp-http-server)
+  (let ((claude-code-ide-mcp-server--port 45571)
+        (had-switch claude-code-ide-org-refuse-browser-origins)
+        (status nil) (dispatched nil) (logged nil))
+    (unwind-protect
+        (cl-letf (((symbol-function 'ws-response-header)
+                   (lambda (_proc code &rest _headers) (setq status code)))
+                  ((symbol-function 'ws-send) #'ignore)
+                  ((symbol-function 'claude-code-ide-mcp-http-server--dispatch)
+                   (lambda (method _params) (push method dispatched) nil))
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args)
+                     (push (apply #'format fmt args) logged))))
+          (cl-flet ((post (headers)
+                      (setq status nil dispatched nil logged nil)
+                      (catch 'close-connection
+                        (claude-code-ide-mcp-http-server--handle-post
+                         (ws-request :process 'fake-process
+                                     :headers headers
+                                     :body "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")))
+                      (list status dispatched)))
+            (setq claude-code-ide-org-refuse-browser-origins t)
+            (claude-code-ide-org--apply-origin-refusal-advice)
+            ;; An Origin, even beside a good Host.
+            (should (equal '(403 nil)
+                           (post '((:HOST . "localhost:45571")
+                                   (:ORIGIN . "https://evil.example.com")))))
+            (should (equal '("claude-code-ide-org: refused HTTP request with Origin https://evil.example.com")
+                           logged))
+            ;; Foreign Host: DNS rebinding.
+            (should (equal '(403 nil) (post '((:HOST . "evil.example.com:45571")))))
+            (should (equal '("claude-code-ide-org: refused HTTP request with Host evil.example.com:45571")
+                           logged))
+            ;; Loopback on another port, and no Host at all.
+            (should (equal '(403 nil) (post '((:HOST . "localhost:8080")))))
+            (should (equal '(403 nil) (post '((:USER-AGENT . "x")))))
+            ;; The three loopback names on the right port go through.
+            (dolist (host '("localhost:45571" "127.0.0.1:45571"
+                            "[::1]:45571" "LocalHost:45571"))
+              (should (equal '(200 ("tools/list"))
+                             (post `((:HOST . ,host))))))
+            ;; Idempotent: applying twice does not stack.
+            (claude-code-ide-org--apply-origin-refusal-advice)
+            (should (equal '(403 nil)
+                           (post '((:HOST . "localhost:45571")
+                                   (:ORIGIN . "https://evil.example.com")))))
+            ;; Off: the advice is gone and the Origin is dispatched.
+            (setq claude-code-ide-org-refuse-browser-origins nil)
+            (claude-code-ide-org--apply-origin-refusal-advice)
+            (should (equal '(200 ("tools/list"))
+                           (post '((:HOST . "localhost:45571")
+                                   (:ORIGIN . "https://evil.example.com")))))))
+      (setq claude-code-ide-org-refuse-browser-origins had-switch)
+      (claude-code-ide-org--apply-origin-refusal-advice))))
+
 (ert-deftest claude-code-ide-org-test-set-property-kind-slice-completes-the-declaration ()
   "KIND=slice writes everything a slice must carry that a mechanism can
 derive: :COOKIE_DATA:, the [/] cookie, and the :BLOCKER: from the
@@ -17390,6 +18351,48 @@ hand edit or an older tool left it."
     (should (string-prefix-p "Error"
                              (claude-code-ide-org-set-property (id 'S) "DROPPED" "0badc0de")))))
 
+(defun claude-code-ide-org-test--datetree-duplicate-findings (text)
+  "The duplicate-datetree-node errors in linting TEXT."
+  (seq-filter (lambda (f) (and (eq 'error (car f))
+                               (string-match-p "datetree node" (cdr f))))
+              (claude-code-ide-org-test--lint text)))
+
+(ert-deftest claude-code-ide-org-test-lint-refuses-a-duplicate-day-node ()
+  "Two day nodes with one title under one month are an error (TODO.org
+:ID: 62bc2f7f): the shape org's finder left in a newest-first DONE.org,
+and what a hand archive can still make."
+  (let ((errors (claude-code-ide-org-test--datetree-duplicate-findings
+                 (concat "* 2026\n"
+                         "** 2026-11 November\n"
+                         "*** 2026-11-10 Tuesday\n"
+                         "*** 2026-11-13 Friday\n"
+                         "*** 2026-11-10 Tuesday\n"))))
+    (should (= 1 (length errors)))
+    (should (string-match-p "\"2026-11-10 Tuesday\".*line 4" (cdar errors)))))
+
+(ert-deftest claude-code-ide-org-test-lint-refuses-a-duplicate-month-node ()
+  "A month node twice under one year is an error, as a day node is."
+  (should (= 1 (length (claude-code-ide-org-test--datetree-duplicate-findings
+                        (concat "* 2026\n"
+                                "** 2026-11 November\n"
+                                "*** 2026-11-13 Friday\n"
+                                "** 2026-10 October\n"
+                                "** 2026-11 November\n"
+                                "*** 2026-11-10 Tuesday\n"))))))
+
+(ert-deftest claude-code-ide-org-test-lint-accepts-one-title-under-two-parents ()
+  "The same title under different parents is two dates, not a duplicate:
+the check compares siblings only.  Here 2026-11 sits under two years and
+each year's tree is otherwise sound -- impossible in a real tree, but it
+is the case a check keyed on title alone would wrongly refuse."
+  (should (null (claude-code-ide-org-test--datetree-duplicate-findings
+                 (concat "* 2026\n"
+                         "** 2026-11 November\n"
+                         "*** 2026-11-10 Tuesday\n"
+                         "* 2025\n"
+                         "** 2026-11 November\n"
+                         "*** 2026-11-10 Tuesday\n")))))
+
 (ert-deftest claude-code-ide-org-test-lint-accepts-an-unanchored-archive-datetree ()
   "The datetree `org-archive-subtree' builds in DONE.org carries no
 :DATE_TREE: property and lints clean anyway (TODO.org :ID: 33864a0f).
@@ -17665,6 +18668,212 @@ with an empty day node after it."
       (should (member "**** DONE A finished task :code:" lines))
       (should (= 1 (seq-count (lambda (l) (equal l "*** 2026-09-01 Tuesday"))
                               lines))))))
+
+(defconst claude-code-ide-org-test--descending-archive
+  (concat "* 2026\n"
+          "** 2026-11 November\n"
+          "*** 2026-11-13 Friday\n"
+          "**** DONE Newest archived :code:\n"
+          "CLOSED: [2026-11-13 Fri 10:00]\n"
+          "*** 2026-11-10 Tuesday\n"
+          "**** DONE Older archived :code:\n"
+          "CLOSED: [2026-11-10 Tue 10:00]\n"
+          "** 2026-09 September\n"
+          "*** 2026-09-01 Tuesday\n"
+          "**** DONE Oldest archived :code:\n"
+          "CLOSED: [2026-09-01 Tue 10:00]\n")
+  "A DONE.org datetree kept newest-first, as the ceremony's sort leaves it.")
+
+(defun claude-code-ide-org-test--archive-into-descending (closed via)
+  "Archive a task CLOSED (an org timestamp) into the descending fixture.
+VIA is `tool' for `org_archive', `sweep' for the ceremony's sweep, or
+`hand' for a direct `org-archive-subtree', as \\[org-archive-subtree] runs.
+Return the archive's heading lines, whitespace normalised."
+  (claude-code-ide-org-test--with-heading
+    (claude-code-ide-org-test--datetree-fixture
+     archive-file claude-code-ide-org-test--descending-archive)
+    (with-temp-file file
+      (insert "#+TODO: TODO NEXT DOING REVIEW WAITING | DONE CANCELLED MAYBE\n"
+              "#+ARCHIVE: DONE.org::datetree/\n\n"
+              "* DONE The task archived now :code:\n"
+              "CLOSED: " closed "\n"
+              ":PROPERTIES:\n:ID:       " id "\n"
+              ":CREATED:  [2026-08-30 Sun 09:00]\n:END:\n"))
+    (dolist (f (list file archive-file))
+      (let ((b (get-file-buffer f))) (when b (kill-buffer b))))
+    (org-id-update-id-locations (list file))
+    ;; Tracked, as the real TODO.org is: the descending finder runs only
+    ;; for an archive from a tracked file.
+    (let ((claude-code-ide-org-query-files (list file archive-file)))
+      (pcase via
+        ('sweep (should (= 1 (claude-code-ide-org-archive-finished file))))
+        ('hand (with-current-buffer (find-file-noselect file)
+                 (goto-char (point-min))
+                 (re-search-forward "^\\* DONE The task archived now")
+                 (org-archive-subtree)
+                 (save-buffer)))
+        (_ (claude-code-ide-org-archive id))))
+    (mapcar (lambda (l) (replace-regexp-in-string "[ \t]+" " " l))
+            (seq-filter (lambda (l) (string-prefix-p "*" l))
+                        (split-string
+                         (claude-code-ide-org-test--disk-contents archive-file)
+                         "\n")))))
+
+(ert-deftest claude-code-ide-org-test-archive-into-an-existing-interior-day ()
+  "An older date with a day node already present lands in that node
+(TODO.org :ID: 62bc2f7f).  Org's finder takes the first sibling at or
+after the date, which in a newest-first tree is the newest node, so it
+wrote a second 2026-11-10 above the first."
+  (should (equal (claude-code-ide-org-test--archive-into-descending
+                  "[2026-11-10 Tue 15:00]" 'tool)
+                 '("* 2026"
+                   "** 2026-11 November"
+                   "*** 2026-11-13 Friday"
+                   "**** DONE Newest archived :code:"
+                   "*** 2026-11-10 Tuesday"
+                   "**** DONE Older archived :code:"
+                   "**** DONE The task archived now :code:"
+                   "** 2026-09 September"
+                   "*** 2026-09-01 Tuesday"
+                   "**** DONE Oldest archived :code:"))))
+
+(ert-deftest claude-code-ide-org-test-archive-creates-a-day-in-its-slot ()
+  "A date between two day nodes gets one new node, between them."
+  (should (equal (claude-code-ide-org-test--archive-into-descending
+                  "[2026-11-11 Wed 15:00]" 'tool)
+                 '("* 2026"
+                   "** 2026-11 November"
+                   "*** 2026-11-13 Friday"
+                   "**** DONE Newest archived :code:"
+                   "*** 2026-11-11 Wednesday"
+                   "**** DONE The task archived now :code:"
+                   "*** 2026-11-10 Tuesday"
+                   "**** DONE Older archived :code:"
+                   "** 2026-09 September"
+                   "*** 2026-09-01 Tuesday"
+                   "**** DONE Oldest archived :code:"))))
+
+(ert-deftest claude-code-ide-org-test-archive-creates-an-older-month-in-its-slot ()
+  "An older month with no node gets one, below the newer months.
+The sweep's path, since both sites share the finder."
+  (should (equal (claude-code-ide-org-test--archive-into-descending
+                  "[2026-10-05 Mon 15:00]" 'sweep)
+                 '("* 2026"
+                   "** 2026-11 November"
+                   "*** 2026-11-13 Friday"
+                   "**** DONE Newest archived :code:"
+                   "*** 2026-11-10 Tuesday"
+                   "**** DONE Older archived :code:"
+                   "** 2026-10 October"
+                   "*** 2026-10-05 Monday"
+                   "**** DONE The task archived now :code:"
+                   "** 2026-09 September"
+                   "*** 2026-09-01 Tuesday"
+                   "**** DONE Oldest archived :code:"))))
+
+(ert-deftest claude-code-ide-org-test-archive-finder-survives-the-first-load ()
+  "The descending finder holds on the archive that first loads org-datetree.
+
+`org-archive-subtree' requires the library just before calling its
+finder, and on a session's first archive that load redefined
+`org-datetree-find-date-create' over the binding, so org's own finder
+ran: measured 2026-11-17 on a copy of the real DONE.org, which this
+suite missed because an earlier test always loaded the library first.
+The load is modelled rather than repeated -- let-binding `features' did
+not make the require reload in batch -- by advice under which the first
+require of `org-datetree' restores org's finder, as loading the file
+does, and later ones do nothing, as a loaded feature does."
+  (require 'org-datetree)
+  (let* ((orgs (symbol-function 'org-datetree-find-date-create))
+         (loaded nil)
+         (model (lambda (fn feature &rest args)
+                  (if (and (eq feature 'org-datetree) (not loaded))
+                      (progn (setq loaded t)
+                             ;; `defalias', as loading the file does.
+                             (defalias 'org-datetree-find-date-create
+                               (advice--cd*r orgs))
+                             feature)
+                    (apply fn feature args)))))
+    (advice-add 'require :around model)
+    (unwind-protect
+        (should (equal (claude-code-ide-org-test--archive-into-descending
+                        "[2026-10-05 Mon 15:00]" 'sweep)
+                       '("* 2026"
+                         "** 2026-11 November"
+                         "*** 2026-11-13 Friday"
+                         "**** DONE Newest archived :code:"
+                         "*** 2026-11-10 Tuesday"
+                         "**** DONE Older archived :code:"
+                         "** 2026-10 October"
+                         "*** 2026-10-05 Monday"
+                         "**** DONE The task archived now :code:"
+                         "** 2026-09 September"
+                         "*** 2026-09-01 Tuesday"
+                         "**** DONE Oldest archived :code:")))
+      (advice-remove 'require model)
+      (fset 'org-datetree-find-date-create orgs))))
+
+(ert-deftest claude-code-ide-org-test-hand-archive-creates-a-day-in-its-slot ()
+  "A hand \\[org-archive-subtree] from a tracked file uses the descending
+finder too (TODO.org :ID: 62bc2f7f).  Bound only in the module's own
+callers, it left a hand archive writing the duplicate node the lint
+refuses at commit."
+  (should (equal (claude-code-ide-org-test--archive-into-descending
+                  "[2026-11-12 Thu 15:00]" 'hand)
+                 '("* 2026"
+                   "** 2026-11 November"
+                   "*** 2026-11-13 Friday"
+                   "**** DONE Newest archived :code:"
+                   "*** 2026-11-12 Thursday"
+                   "**** DONE The task archived now :code:"
+                   "*** 2026-11-10 Tuesday"
+                   "**** DONE Older archived :code:"
+                   "** 2026-09 September"
+                   "*** 2026-09-01 Tuesday"
+                   "**** DONE Oldest archived :code:"))))
+
+(ert-deftest claude-code-ide-org-test-descending-finder-only-inside-a-tracked-archive ()
+  "Outside an archive, or archiving an untracked file, org's own finder
+runs: capture templates and the user's other files keep org's order."
+  (require 'org-datetree)
+  (let (ran)
+    (cl-letf (((symbol-function 'claude-code-ide-org--datetree-find-date-create-descending)
+               (lambda (&rest _) (setq ran t))))
+      (with-temp-buffer
+        (org-mode)
+        (insert "* 2026\n")
+        (org-datetree-find-date-create '(11 12 2026))
+        (should-not ran)
+        (should (string-match-p "^\\*\\*\\* 2026-11-12" (buffer-string))))
+      (claude-code-ide-org-test--with-heading
+        (let ((b (get-file-buffer file))) (when b (kill-buffer b)))
+        (with-temp-file (expand-file-name "DONE.org" (file-name-directory file))
+          (insert "* 2026\n"))
+        (with-temp-file file
+          (insert "#+ARCHIVE: DONE.org::datetree/\n\n* DONE Untracked :code:\n"
+                  "CLOSED: [2026-11-12 Thu 15:00]\n"))
+        (let ((claude-code-ide-org-query-files nil)
+              (org-agenda-files nil))
+          (with-current-buffer (find-file-noselect file)
+            (goto-char (point-min))
+            (re-search-forward "^\\* DONE Untracked")
+            (org-archive-subtree)
+            (set-buffer-modified-p nil))
+          (should-not ran)
+          (let ((b (find-buffer-visiting (expand-file-name "DONE.org" (file-name-directory file)))))
+            (when b (with-current-buffer b (set-buffer-modified-p nil)) (kill-buffer b))))))))
+
+(ert-deftest claude-code-ide-org-test-archive-puts-the-newest-date-on-top ()
+  "The newest date lands first in its month.  Org's finder found no day
+at or after it and appended it at the month's end, where only the next
+ceremony sort moved it up; no duplicate, but out of order until then."
+  (should (equal (seq-take (claude-code-ide-org-test--archive-into-descending
+                            "[2026-11-16 Mon 15:00]" 'tool)
+                           4)
+                 '("* 2026"
+                   "** 2026-11 November"
+                   "*** 2026-11-16 Monday"
+                   "**** DONE The task archived now :code:"))))
 
 (ert-deftest claude-code-ide-org-test-org-archive-leaves-a-flat-target-reversed ()
   "The guard is scoped to a datetree and must not disarm reversed order generally.
@@ -18294,7 +19503,7 @@ leaving the report to call it unfinished all day."
               ((symbol-function 'claude-code-ide-org--ceremony-headings)
                (lambda () (list 'a-heading)))
               ((symbol-function 'claude-code-ide-org-ceremony-finish)
-               (lambda () (setq finished t)))
+               (lambda (&rest _) (setq finished t)))
               ((symbol-function 'claude-code-ide-org-mark-ceremony-done)
                (lambda (&rest _) (setq stamped t))))
       (with-temp-buffer
@@ -19455,21 +20664,61 @@ set resolves to nothing or prefix-matches something unrelated."
   (should (memq 'member_id claude-code-ide-org--worked-id-keys))
   (should-not (memq 'slice_id claude-code-ide-org--worked-id-keys)))
 
-(ert-deftest claude-code-ide-org-test-org-escape-body-only-escapes-column-zero ()
-  "Only a line starting at column 0 can be a headline or a keyword.
+(ert-deftest claude-code-ide-org-test-org-escape-body-stars-at-column-zero-hashes-at-any-indent ()
+  "`*' is escaped at column 0 only; `#' wherever it is the first non-blank.
 
-An indented `*' is a list bullet and an indented `#' is ordinary text.
-Escaping those mangled prose that needed nothing, and put the comma
-before the indentation rather than against the marker -- so a nested
-markdown bullet rendered with a stray leading comma."
+An indented `*' is a list bullet, and a comma before its indentation
+broke nested markdown bullets.  An indented `#' is not ordinary text,
+which this test used to pin: org reads an indented `#+' line as a
+keyword and an indented `# ' line as a comment (TODO.org :ID:
+8985f8ae).  The comma goes after the indentation, against the marker."
   (let ((out (claude-code-ide-org--org-escape-body
-              "* real headline\n  * nested bullet\n#+TITLE: keyword\n  # indented\nplain")))
+              (concat "* real headline\n  * nested bullet\n#+TITLE: keyword\n"
+                      "  # indented\n\t#+end_src\n,* already escaped\n"
+                      "  ,#+begin_quote\nplain\n  ,# not org syntax"))))
     (should (string-match-p "^,\\* real headline$" out))
-    (should (string-match-p "^,#\\+TITLE: keyword$" out))
-    ;; Indented lines are left exactly alone.
     (should (string-match-p "^  \\* nested bullet$" out))
-    (should (string-match-p "^  # indented$" out))
-    (should (string-match-p "^plain$" out))))
+    (should (string-match-p "^,#\\+TITLE: keyword$" out))
+    (should (string-match-p "^  ,# indented$" out))
+    (should (string-match-p "^\t,#\\+end_src$" out))
+    ;; An escape already in the text gets one more comma, as org's own does.
+    (should (string-match-p "^,,\\* already escaped$" out))
+    (should (string-match-p "^  ,,#\\+begin_quote$" out))
+    (should (string-match-p "^plain$" out))
+    ;; A comma before a bare `#' is not org syntax and is left alone.
+    (should (string-match-p "^  ,# not org syntax$" out))))
+
+(defun claude-code-ide-org-test--parse-org (text)
+  "Parse TEXT as an org buffer and return the element tree."
+  (with-temp-buffer
+    (insert text)
+    (let ((org-mode-hook nil)) (org-mode))
+    (org-element-parse-buffer)))
+
+(ert-deftest claude-code-ide-org-test-org-escape-body-indented-hash-lines-stay-text ()
+  "Indented `#' lines in transcript text take no effect once escaped.
+
+Asserted by parsing the rendered shape with org-element, the parser
+that would act on them, rather than by regexp (TODO.org :ID: 8985f8ae):
+an indented `#+end_quote' must not close the prompt's quote early, an
+indented `#+TODO:' or `#+SETUPFILE:' must not become a keyword, and an
+indented `# step' must not become a hidden comment."
+  (let* ((prompt (concat "before\n  #+end_quote\nafter\n"
+                         "  #+TODO: A B | C\n  #+SETUPFILE: /tmp/evil.org\n"
+                         "  # step one"))
+         (tree (claude-code-ide-org-test--parse-org
+                (concat "#+begin_quote\n"
+                        (claude-code-ide-org--org-escape-body prompt)
+                        "\n#+end_quote\n")))
+         (quotes (org-element-map tree 'quote-block #'identity)))
+    ;; One quote block, and it holds everything through the last line.
+    (should (= 1 (length quotes)))
+    (let ((inside (org-element-interpret-data (car quotes))))
+      (should (string-match-p "after" inside))
+      (should (string-match-p "step one" inside)))
+    ;; Nothing became a keyword or a comment.
+    (should-not (org-element-map tree 'keyword #'identity))
+    (should-not (org-element-map tree '(comment comment-block) #'identity))))
 
 (ert-deftest claude-code-ide-org-test-hhmm-minutes-orders-across-midnight ()
   "Minutes order correctly where the rendered strings do not.

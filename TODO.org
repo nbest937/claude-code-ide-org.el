@@ -957,6 +957,30 @@ Code on feature/tracker-record-loss, slice [[id:3bfa593c-c2da-4e44-b47f-2d5f0750
 PR.
 
 :END:
+:DEBRIEF:
+Shipped (commit [[orgit-rev:./::d93ff6d][d93ff6d]]) as planned. claude-code-ide-org--ceremony-scope returns
+the project root of the capture target, falling back to the scope already bound.
+ceremony-finish binds the report scope from it in place of its inline
+computation. --review-attention-on-quit binds the same scope around its whole
+cond: the due check and the not-due stamp branch.
+
+Verified by two ERT tests on the two-project fixture, through the real
+ceremony-finish with only the six steps and the stamp stubbed. In the first, B
+is overdue and A is not. Against HEAD it was red, since all six steps ran on A.
+With the fix it is green: no step runs, both repeaters are unchanged, and the
+bury stamps the pass. In the second, A is overdue: A's steps all run in order
+and only A's repeater advances. That one is a guard on the other side of the
+scoping and passes either way, so it does not discriminate, by design. bin/test
+passed 1002 of 1002, and bin/test-all passed 28 suites with 1845 passing. A live
+reload is in and bin/check-image reports the image fresh.
+
+Not done: plan step 5's live acceptance. Today the scoped and the unscoped due
+checks both read nil, since this repo's ceremony was already stamped, so the
+running image cannot show the difference yet. It needs a day with
+noodle-salesman's ceremony overdue and this repo's not. Burying the review
+buffer then should print no ceremony: line and leave TODO.org and DONE.org
+unchanged. The REVIEW keyword holds it, so it is not filed separately.
+:END:
 The bury's due check reads every project's ceremony, so another project's
 overdue heading makes it rerun this one's steps, while that project's own steps
 never run from a bury; on 2026-10-30 noodle-salesman's overdue heading archived
@@ -969,6 +993,12 @@ Reproduced live 2026-11-23 10:52. This repo's ceremony had already run that day
 the unscoped check returned t. Quitting the review buffer after an apply then
 ran every step, repeater "not due, left alone", and archived probe =047cb0e3=
 (since removed) before it could be archived by hand.
+
+Resolved in commit [[orgit-rev:./::d93ff6d][d93ff6d]]: both of the bury's ceremony reads now run under the
+capture target's project scope, from one helper that ceremony-finish shares, so
+another project's overdue heading no longer runs this project's steps. Held in
+REVIEW until the slice's PR, and the live acceptance with it.
+
 
 
 * TODO A slice's place in the order is advisory: nothing refuses NEXT or DOING on a slice while the slice before it is still open :code:
@@ -2459,6 +2489,35 @@ repository; and a cd segment is ignored, while "(cd repo && ..." starts with
 
 Code on a feature/ branch, merged through a PR.
 :END:
+:DEBRIEF:
+Shipped (commit [[orgit-rev:./::b602544][b602544]]) on the slice's branch, feature/tracker-record-loss, not
+a branch of its own as this plan says, by the slice's one-branch rule (the user,
+2026-11-13). Each segment carries a directory, starting at the payload's cwd. A
+cd or pushd moves it. A bare cd goes to $HOME, a failed one leaves it where it
+was, and "cd -" is ignored. A leading ( pushes it and a trailing ) pops it.
+discards composes every -C onto it in order, then computes the repository state
+for that directory with load_repo, failing open outside a work tree or with
+nothing dirty. hits resolves an absolute path's directory physically and strips
+the repository's physical top, never prepending the prefix; a path outside the
+repository reaches nothing. The refusal's diff stat now names the repository
+that was hit.
+
+Verified in bin/discard-guard-test, under $TMPDIR, whose physical path differs
+on macOS; a case asserts that it does. Eight refusals were all red against HEAD:
+an absolute path; its physical spelling; an absolute path with -C from outside;
+-C from outside; composed -C; cd repo &&; (cd repo && ...); cd; cd repo. Four
+passes were added. -C clean-repo reset --hard from a dirty repo, and cd out then
+reset, were both refused by HEAD. (cd repo) not leaking past its ), and an
+absolute path into another repo, are guards. One existing case changed meaning:
+"cd /tmp && git checkout -- TODO.org" was refused only because the cd was
+ignored, and now passes, since git runs in /tmp, which is no repository. The
+suite passed 75 of 75, and bin/test-all passed 28 suites with 1867 passing. A
+real command line took 53 ms through the hook.
+
+Not done, and not worth filing: words are still split on whitespace, so a quoted
+directory containing a space is misread. The header already accepts this for
+paths, as good enough for a backstop.
+:END:
 
 hits() prefixes the session's repo-relative directory onto every path, so
 /abs/repo/TODO.org never matches a dirty TODO.org. git -C repo from a cwd
@@ -2470,6 +2529,12 @@ and bin/discard-guard-test has none of them.
 Related, not a twin: [[id:025a2e8a-9b21-4044-b9df-79baf7e904ce][025a2e8a]] fixed an absolute path to the git binary and the
 force flags; this is an absolute path to the file being discarded, and -C or cd
 choosing the repo.
+
+Resolved in commit [[orgit-rev:./::b602544][b602544]]: each segment is judged in its own directory, moved
+by cd and pushd, scoped by parentheses and composed with every -C, and an
+absolute path is compared physically against that repository's top. Held in
+REVIEW until the slice's PR.
+
 
 
 * TODO org_capture's title goes through capture-template expansion, so a newline splits the heading and %^ opens a prompt :code:bounded:
@@ -3172,6 +3237,42 @@ around both of the bury's branches.
 Code on feature/tracker-record-loss, slice [[id:3bfa593c-c2da-4e44-b47f-2d5f0750f2aa][3bfa593c]], after [[id:70b47b8f-b413-4660-bf32-b0b90db45ff4][70b47b8f]].
 
 :END:
+:DEBRIEF:
+Shipped (commit [[orgit-rev:./::385f460][385f460]]) as planned, with two additions. --ceremony-stamp-file
+returns ceremony-last-run.d/<sha1 of the root key> under the queue directory.
+The root is --report-scope when bound and otherwise --ceremony-scope, from
+[[id:70b47b8f-b413-4660-bf32-b0b90db45ff4][70b47b8f]]. Every reader and writer already called the function, so none needed
+changing. --review-apply returns :failed items. The review buffer keeps them in
+--review-failed-items, through --review-note-failures, which adds new failures
+and drops what a later apply lands. The bury counts those in scope and passes
+the count to ceremony-finish, which runs the steps and advances the repeater but
+writes no stamp and says "stamp: held". The not-due branch writes none either.
+The report sentence names an apply failure, and --ceremony-session-start-run's
+docstring is corrected.
+
+The additions. First, re-entering claude-code-ide-org-review from the review
+buffer carries the pass's failures across the mode call, which would otherwise
+clear them, just as it already carries the entry point. Second, the shipped
+reference's sentence naming ceremony-last-run was cut to "stamps it per
+project". The full sentence put the self-hosting word budget at 10219 / 10200,
+and it now stands at 10199. One word of headroom is left.
+
+Verified by five ERT tests. Four were red against HEAD: A's failure holds A's
+stamp in the due branch and in the not-due branch; A's stamp leaves B unstamped
+and B's status non-nil; the failure list accumulates and drops what lands. The
+fifth, a failure in B leaving A stamped, is a guard and green either way. Two
+older stubs of ceremony-finish took no argument and were widened. bin/test
+passed 1007 of 1007, and bin/test-all passed all 28 suites once the budget was
+met. A live reload is in, bin/check-image reports fresh, and the live stamp path
+is the per-project file.
+
+Not done: plan step 5's acceptance, which needs a human apply. Apply a
+deliberately blocked CANCELLED here and bury; the next session start should
+report the ceremony unfinished, and noodle-salesman's report the same day should
+be unaffected. The REVIEW keyword holds it. The first session start after this
+reload also reports this project's ceremony once, because its per-project stamp
+does not exist yet. The plan expects that.
+:END:
 The ceremony's done stamp is one file for every project, so one project's bury
 silences every other project's session-start report for the day. It is also
 written after a pass whose apply left items failed, so the next report says
@@ -3179,6 +3280,12 @@ nothing about them, though --ceremony-session-start-run's docstring says the
 bury waits. Decided 2026-11-25 (the user): one stamp per project, and the bury
 holds it when the pass it closes had an apply error in that project; the steps
 after apply and the repeater are unaffected. Design in :PLAN:.
+
+Resolved in commit [[orgit-rev:./::385f460][385f460]]: the stamp is one file per project, and the bury
+writes none while an apply in the pass failed in the project it closes; the
+steps and the repeater are unaffected. Held in REVIEW until the slice's PR, with
+the live acceptance.
+
 
 
 * TODO A DONE that a :BLOCKER: refuses fails at apply as "did not take effect", and org's own message names the blocker as "" :code:
@@ -3686,6 +3793,33 @@ because with time tracking off they are the only evidence a pass ran ([[id:97b4f
 Code on feature/tracker-record-loss, slice [[id:3bfa593c-c2da-4e44-b47f-2d5f0750f2aa][3bfa593c]], after [[id:0e2f2e2f-c231-4f25-92cc-a37b63535efc][0e2f2e2f]], which it
 shares the scope binding with.
 :END:
+:DEBRIEF:
+Shipped (commit [[orgit-rev:./::f157e38][f157e38]]) as planned. --applied-today-p stats each .applied file
+in the queue and its archive and opens only those modified today. Each is read
+through --queue-watermark-data, which gained an optional FILE for the archive.
+An unreadable watermark is caught and skipped. Under --report-scope a watermark
+counts only when the .jsonl beside it names a cwd inside the scope. The cwds
+come from a new raw reader, --queue-file-cwd-events, because --queue-events
+hides consumed events and reads only the live directory.
+
+Step 4 found a real gap. --review-attention-target resolved the capture file
+with no regard to the scope, so under a consumer's scope it found this repo's
+file. Its out-of-scope guard then refused it, and the consumer's own attention
+heading was never read. It now passes --report-scope as the capture lookup's
+directory, as a queued event's cwd is at apply.
+
+Verified by four ERT tests. Three were red against HEAD: B's apply is not
+evidence for A under A's scope; a watermark not modified today is never read,
+though it holds today's pass time, with reader calls counted; the attention
+target under B's scope is B's. The fourth, an unreadable watermark skipped while
+the others are still read, is a guard, since HEAD's ignore-errors already
+skipped it. bin/test passed 1011 of 1011, and bin/test-all passed 28 suites with
+1854 passing. Live after the reload: the unscoped check took 3 ms; scoped to
+this repo it read t, from today's apply pass; the attention target resolved
+under the scope. bin/check-image reports fresh.
+
+Nothing is owed. The plan had no live acceptance beyond the tests.
+:END:
 
 Review finding 9 on [[https://github.com/nbest937/claude-code-ide-org.el/pull/37][PR #37]]. --applied-today-p reads every project's watermarks,
 so an apply in project A makes project B's scoped report read "reviewed today",
@@ -3694,6 +3828,12 @@ start, reimplementing --queue-watermark-data. Decided 2026-11-25 (the user):
 keep consulting watermarks, since with time tracking off they are the only
 evidence a pass ran, but only files touched today and only sessions inside the
 project. Design in :PLAN:.
+
+Resolved in commit [[orgit-rev:./::f157e38][f157e38]]: only watermarks modified today are opened, through
+the one reader, and under a scope only those whose session ran in it count; the
+attention-heading half now follows the scope too. Held in REVIEW until the
+slice's PR.
+
 
 
 * TODO Every id-scoped org_outline scans every heading in every tracked file, and leaks a marker per slice :code:
