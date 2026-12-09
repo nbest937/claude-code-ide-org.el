@@ -957,6 +957,30 @@ Code on feature/tracker-record-loss, slice [[id:3bfa593c-c2da-4e44-b47f-2d5f0750
 PR.
 
 :END:
+:DEBRIEF:
+Shipped (commit [[orgit-rev:./::d93ff6d][d93ff6d]]) as planned. claude-code-ide-org--ceremony-scope returns
+the project root of the capture target, falling back to the scope already bound.
+ceremony-finish binds the report scope from it in place of its inline
+computation. --review-attention-on-quit binds the same scope around its whole
+cond: the due check and the not-due stamp branch.
+
+Verified by two ERT tests on the two-project fixture, through the real
+ceremony-finish with only the six steps and the stamp stubbed. In the first, B
+is overdue and A is not. Against HEAD it was red, since all six steps ran on A.
+With the fix it is green: no step runs, both repeaters are unchanged, and the
+bury stamps the pass. In the second, A is overdue: A's steps all run in order
+and only A's repeater advances. That one is a guard on the other side of the
+scoping and passes either way, so it does not discriminate, by design. bin/test
+passed 1002 of 1002, and bin/test-all passed 28 suites with 1845 passing. A live
+reload is in and bin/check-image reports the image fresh.
+
+Not done: plan step 5's live acceptance. Today the scoped and the unscoped due
+checks both read nil, since this repo's ceremony was already stamped, so the
+running image cannot show the difference yet. It needs a day with
+noodle-salesman's ceremony overdue and this repo's not. Burying the review
+buffer then should print no ceremony: line and leave TODO.org and DONE.org
+unchanged. The REVIEW keyword holds it, so it is not filed separately.
+:END:
 The bury's due check reads every project's ceremony, so another project's
 overdue heading makes it rerun this one's steps, while that project's own steps
 never run from a bury; on 2026-10-30 noodle-salesman's overdue heading archived
@@ -969,6 +993,12 @@ Reproduced live 2026-11-23 10:52. This repo's ceremony had already run that day
 the unscoped check returned t. Quitting the review buffer after an apply then
 ran every step, repeater "not due, left alone", and archived probe =047cb0e3=
 (since removed) before it could be archived by hand.
+
+Resolved in commit [[orgit-rev:./::d93ff6d][d93ff6d]]: both of the bury's ceremony reads now run under the
+capture target's project scope, from one helper that ceremony-finish shares, so
+another project's overdue heading no longer runs this project's steps. Held in
+REVIEW until the slice's PR, and the live acceptance with it.
+
 
 
 * TODO A slice's place in the order is advisory: nothing refuses NEXT or DOING on a slice while the slice before it is still open :code:
