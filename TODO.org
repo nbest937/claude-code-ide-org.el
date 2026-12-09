@@ -3202,6 +3202,42 @@ around both of the bury's branches.
 Code on feature/tracker-record-loss, slice [[id:3bfa593c-c2da-4e44-b47f-2d5f0750f2aa][3bfa593c]], after [[id:70b47b8f-b413-4660-bf32-b0b90db45ff4][70b47b8f]].
 
 :END:
+:DEBRIEF:
+Shipped (commit [[orgit-rev:./::385f460][385f460]]) as planned, with two additions. --ceremony-stamp-file
+returns ceremony-last-run.d/<sha1 of the root key> under the queue directory.
+The root is --report-scope when bound and otherwise --ceremony-scope, from
+[[id:70b47b8f-b413-4660-bf32-b0b90db45ff4][70b47b8f]]. Every reader and writer already called the function, so none needed
+changing. --review-apply returns :failed items. The review buffer keeps them in
+--review-failed-items, through --review-note-failures, which adds new failures
+and drops what a later apply lands. The bury counts those in scope and passes
+the count to ceremony-finish, which runs the steps and advances the repeater but
+writes no stamp and says "stamp: held". The not-due branch writes none either.
+The report sentence names an apply failure, and --ceremony-session-start-run's
+docstring is corrected.
+
+The additions. First, re-entering claude-code-ide-org-review from the review
+buffer carries the pass's failures across the mode call, which would otherwise
+clear them, just as it already carries the entry point. Second, the shipped
+reference's sentence naming ceremony-last-run was cut to "stamps it per
+project". The full sentence put the self-hosting word budget at 10219 / 10200,
+and it now stands at 10199. One word of headroom is left.
+
+Verified by five ERT tests. Four were red against HEAD: A's failure holds A's
+stamp in the due branch and in the not-due branch; A's stamp leaves B unstamped
+and B's status non-nil; the failure list accumulates and drops what lands. The
+fifth, a failure in B leaving A stamped, is a guard and green either way. Two
+older stubs of ceremony-finish took no argument and were widened. bin/test
+passed 1007 of 1007, and bin/test-all passed all 28 suites once the budget was
+met. A live reload is in, bin/check-image reports fresh, and the live stamp path
+is the per-project file.
+
+Not done: plan step 5's acceptance, which needs a human apply. Apply a
+deliberately blocked CANCELLED here and bury; the next session start should
+report the ceremony unfinished, and noodle-salesman's report the same day should
+be unaffected. The REVIEW keyword holds it. The first session start after this
+reload also reports this project's ceremony once, because its per-project stamp
+does not exist yet. The plan expects that.
+:END:
 The ceremony's done stamp is one file for every project, so one project's bury
 silences every other project's session-start report for the day. It is also
 written after a pass whose apply left items failed, so the next report says
@@ -3209,6 +3245,12 @@ nothing about them, though --ceremony-session-start-run's docstring says the
 bury waits. Decided 2026-11-25 (the user): one stamp per project, and the bury
 holds it when the pass it closes had an apply error in that project; the steps
 after apply and the repeater are unaffected. Design in :PLAN:.
+
+Resolved in commit [[orgit-rev:./::385f460][385f460]]: the stamp is one file per project, and the bury
+writes none while an apply in the pass failed in the project it closes; the
+steps and the repeater are unaffected. Held in REVIEW until the slice's PR, with
+the live acceptance.
+
 
 
 * TODO A DONE that a :BLOCKER: refuses fails at apply as "did not take effect", and org's own message names the blocker as "" :code:
