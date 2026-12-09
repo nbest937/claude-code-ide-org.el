@@ -2,6 +2,19 @@
 #+TAGS: code prose research spike bounded arch
 #+ARCHIVE: DONE.org::datetree/
 #+STARTUP: logdrawer logdone content
+* TODO Acceptance probe for 0e2f2e2f: a CANCELLED that org-depend refuses at apply
+:PROPERTIES:
+:ID:       213306b3-266b-4ff0-b8a1-e6e79a88126f
+:CREATED:  [2026-12-09 Wed 16:35]
+:CATEGORY: Apply
+:BLOCKER:  4f49ea34-5b8c-4ad8-8dbb-6f17126c420f
+:END:
+
+A probe for [[id:0e2f2e2f-c231-4f25-92cc-a37b63535efc][0e2f2e2f]]'s live acceptance. Its :BLOCKER: names an open heading, so
+org-depend refuses the queued CANCELLED at apply, and the pass's one apply
+failure should hold this project's ceremony stamp at the bury. Once the check is
+read, the blocker is removed so the CANCELLED lands, and the probe is archived.
+
 * TODO [0/11] 0.3.1: A span is judged with no evidence for it, and the measurement that would set its defaults is never taken :code:
 :PROPERTIES:
 :ID:       62d6d23b-dd28-43d5-8c43-d10cd702f4b6
