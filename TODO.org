@@ -3758,6 +3758,33 @@ because with time tracking off they are the only evidence a pass ran ([[id:97b4f
 Code on feature/tracker-record-loss, slice [[id:3bfa593c-c2da-4e44-b47f-2d5f0750f2aa][3bfa593c]], after [[id:0e2f2e2f-c231-4f25-92cc-a37b63535efc][0e2f2e2f]], which it
 shares the scope binding with.
 :END:
+:DEBRIEF:
+Shipped (commit [[orgit-rev:./::f157e38][f157e38]]) as planned. --applied-today-p stats each .applied file
+in the queue and its archive and opens only those modified today. Each is read
+through --queue-watermark-data, which gained an optional FILE for the archive.
+An unreadable watermark is caught and skipped. Under --report-scope a watermark
+counts only when the .jsonl beside it names a cwd inside the scope. The cwds
+come from a new raw reader, --queue-file-cwd-events, because --queue-events
+hides consumed events and reads only the live directory.
+
+Step 4 found a real gap. --review-attention-target resolved the capture file
+with no regard to the scope, so under a consumer's scope it found this repo's
+file. Its out-of-scope guard then refused it, and the consumer's own attention
+heading was never read. It now passes --report-scope as the capture lookup's
+directory, as a queued event's cwd is at apply.
+
+Verified by four ERT tests. Three were red against HEAD: B's apply is not
+evidence for A under A's scope; a watermark not modified today is never read,
+though it holds today's pass time, with reader calls counted; the attention
+target under B's scope is B's. The fourth, an unreadable watermark skipped while
+the others are still read, is a guard, since HEAD's ignore-errors already
+skipped it. bin/test passed 1011 of 1011, and bin/test-all passed 28 suites with
+1854 passing. Live after the reload: the unscoped check took 3 ms; scoped to
+this repo it read t, from today's apply pass; the attention target resolved
+under the scope. bin/check-image reports fresh.
+
+Nothing is owed. The plan had no live acceptance beyond the tests.
+:END:
 
 Review finding 9 on [[https://github.com/nbest937/claude-code-ide-org.el/pull/37][PR #37]]. --applied-today-p reads every project's watermarks,
 so an apply in project A makes project B's scoped report read "reviewed today",
@@ -3766,6 +3793,12 @@ start, reimplementing --queue-watermark-data. Decided 2026-11-25 (the user):
 keep consulting watermarks, since with time tracking off they are the only
 evidence a pass ran, but only files touched today and only sessions inside the
 project. Design in :PLAN:.
+
+Resolved in commit [[orgit-rev:./::f157e38][f157e38]]: only watermarks modified today are opened, through
+the one reader, and under a scope only those whose session ran in it count; the
+attention-heading half now follows the scope too. Held in REVIEW until the
+slice's PR.
+
 
 
 * TODO Every id-scoped org_outline scans every heading in every tracked file, and leaks a marker per slice :code:
