@@ -18657,6 +18657,21 @@ step run on a busy file commits the human's half-finished edit with it."
                 ((numberp (cdr result)) (format "%d" (cdr result)))
                 (t "ok"))))
 
+(defun claude-code-ide-org--ceremony-scope (&optional file)
+  "The report scope a bury's ceremony reads under: FILE's project root.
+
+FILE defaults to `claude-code-ide-org--capture-target-file', the
+tracker the ceremony's steps act on; with none, the scope already
+bound.  The one place both of the bury's readers get it from -- the
+due check in `claude-code-ide-org--review-attention-on-quit' and the
+pass in `claude-code-ide-org-ceremony-finish' -- so the project whose
+due-ness is decided cannot drift from the project whose steps run
+(TODO.org :ID: 70b47b8f)."
+  (let ((file (or file (claude-code-ide-org--capture-target-file))))
+    (or (and file (claude-code-ide-org--project-root
+                   (file-name-directory (file-truename file))))
+        claude-code-ide-org--report-scope)))
+
 (defun claude-code-ide-org-ceremony-finish ()
   "Run the ceremony steps that follow apply, and return a summary line.
 
@@ -18688,9 +18703,7 @@ human's half-finished edit (TODO.org :ID: 254308f7)."
   (interactive)
   (let* ((file (claude-code-ide-org--capture-target-file))
          (claude-code-ide-org--report-scope
-          (or (and file (claude-code-ide-org--project-root
-                         (file-name-directory (file-truename file))))
-              claude-code-ide-org--report-scope))
+          (claude-code-ide-org--ceremony-scope file))
          (busy (claude-code-ide-org--ceremony-busy-files file)))
     (if busy
         (let ((summary
@@ -18768,18 +18781,28 @@ logging completes normally."
       (when claude-code-ide-org--review-attention-marker
         (claude-code-ide-org-review-attention-stop "review pass (buffer buried)"))
       (when pass
-        (cond
-         ((claude-code-ide-org--ceremony-due-p)
-          (claude-code-ide-org-ceremony-finish))
-         ;; Not due, yet not stamped today, with a schedule to read: the
-         ;; steps already ran at session start today and advanced the
-         ;; repeater (TODO.org :ID: de081dd9).  This bury closes the
-         ;; pass, which is what the stamp says; without it the report
-         ;; would call the ceremony unfinished all day.
-         ((and (not (claude-code-ide-org--ceremony-done-today-p))
-               (claude-code-ide-org--ceremony-headings))
-          (claude-code-ide-org-mark-ceremony-done
-           "steps ran at session start; review buffer buried\n")))))))
+        ;; Both branches read the ceremony of the project whose steps
+        ;; would run, never every project's.  Unscoped, another
+        ;; project's overdue heading made this bury rerun this one's
+        ;; steps -- archiving two headings a day early on 2026-10-30 --
+        ;; while that project's own steps never ran from here (TODO.org
+        ;; :ID: 70b47b8f).  Another project's ceremony is left to its own
+        ;; session start, which runs scoped: this Emacs has no session
+        ;; in that repo to commit what its steps would change.
+        (let ((claude-code-ide-org--report-scope
+               (claude-code-ide-org--ceremony-scope)))
+          (cond
+           ((claude-code-ide-org--ceremony-due-p)
+            (claude-code-ide-org-ceremony-finish))
+           ;; Not due, yet not stamped today, with a schedule to read: the
+           ;; steps already ran at session start today and advanced the
+           ;; repeater (TODO.org :ID: de081dd9).  This bury closes the
+           ;; pass, which is what the stamp says; without it the report
+           ;; would call the ceremony unfinished all day.
+           ((and (not (claude-code-ide-org--ceremony-done-today-p))
+                 (claude-code-ide-org--ceremony-headings))
+            (claude-code-ide-org-mark-ceremony-done
+             "steps ran at session start; review buffer buried\n"))))))))
 
 (advice-add 'quit-window :before #'claude-code-ide-org--review-attention-on-quit)
 

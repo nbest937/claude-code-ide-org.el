@@ -15006,6 +15006,74 @@ session start then found nothing due and never archived."
       (should-not (equal (substring overdue 0 10) (funcall scheduled a-todo)))
       (should (equal (substring overdue 0 10) (funcall scheduled b-todo)))))))
 
+(defmacro claude-code-ide-org-test--with-bury-ceremony (a-days b-days &rest body)
+  "Two projects whose ceremony repeaters sit A-DAYS and B-DAYS from today,
+the steps stubbed to record their calls in `steps' and the stamp in
+`stamped'; BODY runs after a bury of a review buffer with a pass open.
+A is the capture target, so A's are the steps a bury acts on.  Binds
+`scheduled', a function returning a file's SCHEDULED date."
+  (declare (indent 2))
+  `(claude-code-ide-org-test--with-two-projects
+     (let ((steps nil) (stamped nil))
+       (dolist (pair (list (cons a-todo ,a-days) (cons b-todo ,b-days)))
+         (with-temp-file (car pair)
+           (insert "#+TODO: TODO | DONE\n\n* TODO Archive closed tasks daily\n"
+                   "SCHEDULED: <" (claude-code-ide-org-test--org-date (cdr pair))
+                   " ++1d>\n:PROPERTIES:\n:KIND:     ceremony\n:END:\n")))
+       (cl-letf (((symbol-function 'claude-code-ide-org-refresh-slice)
+                  (lambda (&rest _) (push 'slices steps) 0))
+                 ((symbol-function 'claude-code-ide-org-consolidate-all-drawers)
+                  (lambda () (push 'drawers steps) 0))
+                 ((symbol-function 'claude-code-ide-org-normalize-heading-separation)
+                  (lambda (&rest _) (push 'spacing steps) 0))
+                 ((symbol-function 'claude-code-ide-org-archive-finished)
+                  (lambda (&rest _) (push 'archived steps) 0))
+                 ((symbol-function 'claude-code-ide-org-sort-by-created)
+                  (lambda (&rest _) (push 'sorted steps) 0))
+                 ((symbol-function 'claude-code-ide-org-sort-datetree-descending)
+                  (lambda (&rest _) (push 'datetree steps) 0))
+                 ((symbol-function 'claude-code-ide-org--ceremony-done-today-p) #'ignore)
+                 ((symbol-function 'claude-code-ide-org-mark-ceremony-done)
+                  (lambda (&optional s) (setq stamped (or s t)))))
+         (with-temp-buffer
+           (claude-code-ide-org-review-mode)
+           (setq claude-code-ide-org--review-pass-open t)
+           (claude-code-ide-org--review-attention-on-quit)))
+       (let ((scheduled (lambda (f)
+                          (with-temp-buffer
+                            (insert-file-contents f)
+                            (and (re-search-forward "SCHEDULED: <\\([0-9-]+\\)" nil t)
+                                 (match-string 1))))))
+         ,@body))))
+
+(ert-deftest claude-code-ide-org-test-bury-ignores-another-projects-overdue-ceremony ()
+  "Another project's overdue ceremony does not make a bury run this one's.
+
+TODO.org :ID: 70b47b8f: the bury asked the due check unscoped, so B's
+overdue heading made it run A's steps, which archived two of A's
+headings a day early.  The steps act on A, so due is decided for A: A
+is not due, so no step runs, B's repeater is left for B's own session
+start, and the bury takes the not-due branch and stamps the pass."
+  (claude-code-ide-org-test--with-bury-ceremony 2 -3
+    (should-not steps)
+    (should (equal (substring (claude-code-ide-org-test--org-date -3) 0 10)
+                   (funcall scheduled b-todo)))
+    (should (equal (substring (claude-code-ide-org-test--org-date 2) 0 10)
+                   (funcall scheduled a-todo)))
+    (should (equal stamped "steps ran at session start; review buffer buried\n"))))
+
+(ert-deftest claude-code-ide-org-test-bury-runs-its-own-projects-overdue-ceremony ()
+  "A bury still runs the ceremony when its own project's is overdue, and
+advances only that repeater (TODO.org :ID: 70b47b8f).  The guard on
+the other side of the scoping: confining the due check must not stop
+it seeing the project the steps act on."
+  (claude-code-ide-org-test--with-bury-ceremony -3 2
+    (should (equal (reverse steps) '(slices drawers spacing archived sorted datetree)))
+    (should-not (equal (substring (claude-code-ide-org-test--org-date -3) 0 10)
+                       (funcall scheduled a-todo)))
+    (should (equal (substring (claude-code-ide-org-test--org-date 2) 0 10)
+                   (funcall scheduled b-todo)))))
+
 (ert-deftest claude-code-ide-org-test-session-start-payload-carries-both-reports ()
   "One hook, one payload, either half optional.
 
