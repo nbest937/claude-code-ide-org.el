@@ -2489,6 +2489,35 @@ repository; and a cd segment is ignored, while "(cd repo && ..." starts with
 
 Code on a feature/ branch, merged through a PR.
 :END:
+:DEBRIEF:
+Shipped (commit [[orgit-rev:./::b602544][b602544]]) on the slice's branch, feature/tracker-record-loss, not
+a branch of its own as this plan says, by the slice's one-branch rule (the user,
+2026-11-13). Each segment carries a directory, starting at the payload's cwd. A
+cd or pushd moves it. A bare cd goes to $HOME, a failed one leaves it where it
+was, and "cd -" is ignored. A leading ( pushes it and a trailing ) pops it.
+discards composes every -C onto it in order, then computes the repository state
+for that directory with load_repo, failing open outside a work tree or with
+nothing dirty. hits resolves an absolute path's directory physically and strips
+the repository's physical top, never prepending the prefix; a path outside the
+repository reaches nothing. The refusal's diff stat now names the repository
+that was hit.
+
+Verified in bin/discard-guard-test, under $TMPDIR, whose physical path differs
+on macOS; a case asserts that it does. Eight refusals were all red against HEAD:
+an absolute path; its physical spelling; an absolute path with -C from outside;
+-C from outside; composed -C; cd repo &&; (cd repo && ...); cd; cd repo. Four
+passes were added. -C clean-repo reset --hard from a dirty repo, and cd out then
+reset, were both refused by HEAD. (cd repo) not leaking past its ), and an
+absolute path into another repo, are guards. One existing case changed meaning:
+"cd /tmp && git checkout -- TODO.org" was refused only because the cd was
+ignored, and now passes, since git runs in /tmp, which is no repository. The
+suite passed 75 of 75, and bin/test-all passed 28 suites with 1867 passing. A
+real command line took 53 ms through the hook.
+
+Not done, and not worth filing: words are still split on whitespace, so a quoted
+directory containing a space is misread. The header already accepts this for
+paths, as good enough for a backstop.
+:END:
 
 hits() prefixes the session's repo-relative directory onto every path, so
 /abs/repo/TODO.org never matches a dirty TODO.org. git -C repo from a cwd
@@ -2500,6 +2529,12 @@ and bin/discard-guard-test has none of them.
 Related, not a twin: [[id:025a2e8a-9b21-4044-b9df-79baf7e904ce][025a2e8a]] fixed an absolute path to the git binary and the
 force flags; this is an absolute path to the file being discarded, and -C or cd
 choosing the repo.
+
+Resolved in commit [[orgit-rev:./::b602544][b602544]]: each segment is judged in its own directory, moved
+by cd and pushd, scoped by parentheses and composed with every -C, and an
+absolute path is compared physically against that repository's top. Held in
+REVIEW until the slice's PR.
+
 
 
 * TODO org_capture's title goes through capture-template expansion, so a newline splits the heading and %^ opens a prompt :code:bounded:
