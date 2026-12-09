@@ -2,12 +2,32 @@
 #+TAGS: code prose research spike bounded arch
 #+ARCHIVE: DONE.org::datetree/
 #+STARTUP: logdrawer logdone content
-* TODO Acceptance probe for 0e2f2e2f: a CANCELLED that org-depend refuses at apply
+* TODO The ceremony report's twin candidates ignore the report scope, so another project's session start lists this repo's headings :code:
+:PROPERTIES:
+:ID:       6a187ab1-d509-4f25-9ea9-a839bfff8a90
+:CREATED:  [2026-12-09 Wed 16:52]
+:CATEGORY: Meta
+:END:
+
+--ceremony-status computes :twins from (claude-code-ide-org--twin-candidates
+  (claude-code-ide-org--capture-target-file) 14), with no regard to
+  --report-scope. Outside an MCP session the capture target falls back to this
+  repo's file, so noodle-salesman's scoped report listed this repo's [[id:8696bf65-1a8d-486b-80e9-a1454eb0e519][8696bf65]],
+  [[id:e3d1531d-7562-4bad-bef2-fc819630c5f7][e3d1531d]] and [[id:595df230-e31d-42ad-9ea7-128e545b9aa0][595df230]] as its own possible twins. Seen 2026-12-09, reading both
+  reports for [[id:0e2f2e2f-c231-4f25-92cc-a37b63535efc][0e2f2e2f]]'s acceptance. Likely fix: pass the scope as the capture
+  lookup's directory, as [[id:2f4c04a1-db56-4427-ae62-591ba52607c6][2f4c04a1]] did for --review-attention-target, with a
+  two-project test.
+
+* TODO Acceptance probe for 0e2f2e2f: a CANCELLED that org-depend refuses at apply :blocked:
 :PROPERTIES:
 :ID:       213306b3-266b-4ff0-b8a1-e6e79a88126f
 :CREATED:  [2026-12-09 Wed 16:35]
 :CATEGORY: Apply
 :BLOCKER:  4f49ea34-5b8c-4ad8-8dbb-6f17126c420f
+:END:
+:LOGBOOK:
+- Tags ":blocked:"  from ""           [2026-12-09 Wed 16:35] \\
+  probe: org-depend should refuse this
 :END:
 
 A probe for [[id:0e2f2e2f-c231-4f25-92cc-a37b63535efc][0e2f2e2f]]'s live acceptance. Its :BLOCKER: names an open heading, so
