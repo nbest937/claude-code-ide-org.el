@@ -29,6 +29,14 @@
 # are split on whitespace, so a quoted path with a space is read as two:
 # good enough for a backstop, which is all this is. Plain bash + jq and
 # git; fails open.
+#
+# Each segment is judged in its own directory (TODO.org :ID: b0e46168).
+# It starts at the payload's cwd; a cd or pushd segment moves it, a
+# leading ( saves it and a trailing ) restores it, and each -C composes
+# onto it as git does. The repository, its prefix and its dirty set are
+# then that directory's, and an absolute path is compared physically
+# against that repository's top. Computing them once from the cwd missed
+# all three of `git -C repo', `cd repo &&' and an absolute path.
 
 set -uo pipefail
 
@@ -41,15 +49,29 @@ grep -qE '(^|[^[:alnum:]_-])git[[:space:]]' <<<"$cmd" || exit 0
 
 cwd="$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)"
 [[ -n "$cwd" && -d "$cwd" ]] || cwd="$PWD"
-git -C "$cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
 
-# Repository-relative names of every .org file with uncommitted changes,
-# anywhere in the tree: `:(top)' because reset --hard and stash act on the
-# whole tree whatever the cwd (PR #37's review).
-dirty="$( { git -C "$cwd" diff --name-only -- ':(top)*.org'
-            git -C "$cwd" diff --cached --name-only -- ':(top)*.org'; } 2>/dev/null | sort -u)"
-[[ -n "$dirty" ]] || exit 0
-prefix="$(git -C "$cwd" rev-parse --show-prefix 2>/dev/null)"
+# resolve BASE PATH -> PATH's physical directory, relative to BASE; fails
+# when it is not one.
+resolve() {
+  local t="$2"
+  t="${t//\'/}"; t="${t//\"/}"
+  [[ "$t" == "~" || "$t" == "~/"* ]] && t="$HOME${t#\~}"
+  (cd "$1" 2>/dev/null && cd "$t" 2>/dev/null && pwd -P)
+}
+
+# load_repo DIR -> 0 when DIR is in a work tree with a dirty .org file,
+# setting `dirty', `prefix' and `top' for it. `dirty' is every .org file
+# with uncommitted changes, repository-relative and anywhere in the tree:
+# `:(top)' because reset --hard and stash act on the whole tree whatever
+# the cwd (PR #37's review).
+load_repo() {
+  git -C "$1" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 1
+  dirty="$( { git -C "$1" diff --name-only -- ':(top)*.org'
+              git -C "$1" diff --cached --name-only -- ':(top)*.org'; } 2>/dev/null | sort -u)"
+  [[ -n "$dirty" ]] || return 1
+  prefix="$(git -C "$1" rev-parse --show-prefix 2>/dev/null)"
+  top="$(resolve "$1" "$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)")" || return 1
+}
 
 # hits PATH -> 0 when discarding PATH would reach a dirty .org file.
 hits() {
@@ -57,7 +79,18 @@ hits() {
   p="${p//\'/}"; p="${p//\"/}"; p="${p#./}"
   [[ "$p" == ":/" ]] && return 0
   [[ "$p" == "." ]] && p=""
-  p="$(normalize "${prefix}${p%/}")"
+  if [[ "$p" == /* ]]; then
+    # Physically, so /tmp and /private/tmp agree: strip the top, never
+    # prepend the prefix. A path outside this repository reaches nothing.
+    local base
+    base="$(resolve / "$(dirname "$p")")" || return 1
+    p="$base/$(basename "$p")"
+    [[ "$p" == "$top" ]] && return 0
+    [[ "$p" == "$top/"* ]] || return 1
+    p="$(normalize "${p#"$top/"}")"
+  else
+    p="$(normalize "${prefix}${p%/}")"
+  fi
   [[ -z "$p" ]] && return 0
   while IFS= read -r f; do
     [[ -n "$f" ]] || continue
@@ -81,18 +114,23 @@ normalize() {
   local IFS=/; printf '%s' "${out[*]}"
 }
 
-discards() { # discards WORD... -> 0 when this git invocation discards a dirty .org
+discards() { # discards WORD... -> 0 when this git invocation, run in
+  # `dir', discards a dirty .org; sets `gdir' to where it runs.
   local sub="" words=("$@") i=0 n=$#
-  # Skip `git' and its global options to the subcommand.
+  gdir="$dir"
+  # Skip `git' and its global options to the subcommand. Each -C composes
+  # onto the directory, in order, as git does.
   while (( i < n )); do
     case "${words[i]}" in
       git|*/git) ;;
-      -C|-c|--git-dir|--work-tree) i=$((i + 1)) ;;
+      -C) i=$((i + 1)); gdir="$(resolve "$gdir" "${words[i]:-}")" || return 1 ;;
+      -c|--git-dir|--work-tree) i=$((i + 1)) ;;
       -*) ;;
       *) sub="${words[i]}"; i=$((i + 1)); break ;;
     esac
     i=$((i + 1))
   done
+  load_repo "$gdir" || return 1
   local rest=("${words[@]:i}") w
   case "$sub" in
     reset)
@@ -152,9 +190,15 @@ segments() {
       print out }'
 }
 
-hit="" allowed=0
-# One command line may chain several; judge each segment on its own.
+hit="" allowed=0 dir="$cwd" saved=()
+# One command line may chain several; judge each segment on its own, in
+# its own directory.
 while IFS= read -r seg; do
+  seg="${seg#"${seg%%[![:space:]]*}"}"
+  while [[ "$seg" == "("* ]]; do saved+=("$dir"); seg="${seg#(}"; seg="${seg#"${seg%%[![:space:]]*}"}"; done
+  seg="${seg%"${seg##*[![:space:]]}"}"
+  closes=0
+  while [[ "$seg" == *")" ]]; do closes=$((closes + 1)); seg="${seg%)}"; seg="${seg%"${seg##*[![:space:]]}"}"; done
   read -ra words <<<"$seg"
   # Leading environment assignments, ALLOW_DISCARD among them.
   local_allow=0
@@ -162,13 +206,25 @@ while IFS= read -r seg; do
     [[ "${words[0]}" == "ALLOW_DISCARD=1" ]] && local_allow=1
     words=("${words[@]:1}")
   done
-  (( ${#words[@]} )) || continue
-  [[ "${words[0]}" == "git" || "${words[0]}" == */git ]] || continue
-  if discards "${words[@]}"; then
-    hit="$seg"
-    (( local_allow )) && allowed=1
-    break
+  if (( ${#words[@]} )); then
+    case "${words[0]}" in
+      cd|pushd)
+        # A failed cd leaves the directory where it was, as the shell does.
+        if [[ "${words[1]:-}" != "-" ]]; then
+          next="$(resolve "$dir" "${words[1]:-$HOME}")" && dir="$next"
+        fi ;;
+      git|*/git)
+        if discards "${words[@]}"; then
+          hit="$seg" hit_dir="$gdir"
+          (( local_allow )) && allowed=1
+          break
+        fi ;;
+    esac
   fi
+  while (( closes > 0 )); do
+    closes=$((closes - 1))
+    (( ${#saved[@]} )) && { dir="${saved[${#saved[@]}-1]}"; unset 'saved[${#saved[@]}-1]'; }
+  done
 done < <(segments "$cmd")
 
 [[ -n "$hit" ]] || exit 0
@@ -185,7 +241,7 @@ jq -c '{session_id, cwd, hook_event_name}' <<<"$input" 2>/dev/null \
 
 {
   echo "Blocked: this would discard uncommitted changes to tracked org files:"
-  git -C "$cwd" diff --stat HEAD -- ':(top)*.org' 2>/dev/null | sed 's/^/  /'
+  git -C "$hit_dir" diff --stat HEAD -- ':(top)*.org' 2>/dev/null | sed 's/^/  /'
   cat <<'MSG'
 Those changes may not be yours: an apply pass, another session or the
 ceremony may have written them, and a discard destroys theirs with yours.

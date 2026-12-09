@@ -55,7 +55,7 @@ for c in 'git checkout -- TODO.org' 'git checkout HEAD -- TODO.org' 'git checkou
          'git restore TODO.org' 'git restore .' 'git restore --staged --worktree TODO.org' \
          'git reset --hard' 'git reset --hard HEAD~1' 'git stash' 'git stash push -m x' \
          'git stash save wip' 'git stash -u' 'git -C . checkout -- TODO.org' \
-         'cd /tmp && git checkout -- TODO.org' 'git status; git checkout -- TODO.org'; do
+         'git status; git checkout -- TODO.org'; do
   check "refused: $c" 2 "$(run d1 "$c")"
 done
 check "the refusal shows the diff stat" yes "$(grep -q 'TODO.org' "$tmp/err" && echo yes || echo no)"
@@ -106,6 +106,35 @@ check "refused: a staged-only .org change under reset --hard" 2 "$(run d4 'git r
 check "ALLOW_DISCARD=1 passes" 0 "$(run a1 'ALLOW_DISCARD=1 git reset --hard')"
 check "and is counted" "discard-org" "$(rule_of a1)"
 check "with the override named" yes "$(note_of a1 | grep -q '^ALLOW_DISCARD' && echo yes || echo "no: $(note_of a1)")"
+
+# A directory per segment (TODO.org :ID: b0e46168): the repository, its
+# prefix and its dirty set were computed once, from the payload's cwd, so
+# an absolute path, -C and a cd all judged against the wrong place.
+mkrepo() {
+  mkdir -p "$1" && git -C "$1" init -q -b main
+  git -C "$1" config user.email t@example.com && git -C "$1" config user.name t
+  printf '* TODO a\n' > "$1/TODO.org"; printf '* TODO b\n' > "$1/x.org"
+  git -C "$1" add -A && git -C "$1" commit -q -m init
+}
+d="$tmp/dirty" c="$tmp/clean" out="$tmp/elsewhere"
+mkrepo "$d"; mkrepo "$c"; mkdir -p "$out"
+printf '* DONE applied by someone else\n' >> "$d/TODO.org"
+dp="$(cd "$d" && pwd -P)"
+check "\$TMPDIR's physical path differs here, or the next case proves less" yes \
+  "$([[ "$dp" != "$d" ]] && echo yes || echo "no (fine off macOS)")"
+check "refused: checkout -- an absolute path" 2 "$(run e1 "git checkout -- $d/TODO.org" "$d")"
+check "refused: checkout -- its physical path" 2 "$(run e1 "git checkout -- $dp/TODO.org" "$d")"
+check "refused: an absolute path from outside the repo" 2 "$(run e1 "git -C $d checkout -- $d/TODO.org" "$out")"
+check "refused: git -C repo from outside it" 2 "$(run e1 "git -C $d checkout -- TODO.org" "$out")"
+check "refused: -C values compose" 2 "$(run e1 "git -C $tmp -C dirty checkout -- TODO.org" "$out")"
+check "refused: cd repo && git restore" 2 "$(run e1 "cd $d && git restore TODO.org" "$out")"
+check "refused: (cd repo && git checkout --)" 2 "$(run e1 "(cd $d && git checkout -- TODO.org)" "$out")"
+check "refused: a bare cd goes home, then cd repo" 2 "$(run e1 "cd; cd $d; git reset --hard" "$out")"
+check "passes: (cd repo) does not leak past its )" 0 "$(run e2 "(cd $d) ; git checkout -- x.org" "$c")"
+check "passes: git -C clean-repo reset --hard from a dirty one" 0 "$(run e2 "git -C $c reset --hard" "$d")"
+check "passes: an absolute path in another repo" 0 "$(run e2 "git checkout -- $c/TODO.org" "$d")"
+check "passes: cd out of the repo, then reset" 0 "$(run e2 "cd $out && git reset --hard" "$d")"
+check "nothing passed is counted" "" "$(rule_of e2)"
 
 printf 'garbage' | "$g" >/dev/null 2>&1
 check "garbage on stdin never blocks" 0 "$?"
