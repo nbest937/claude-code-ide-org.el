@@ -962,14 +962,31 @@ safer error."
       (claude-code-ide-org--applied-today-p)))
 
 (defun claude-code-ide-org--applied-today-p ()
-  "Non-nil when any apply watermark records a pass dated today.
+  "Non-nil when an apply watermark records a pass dated today.
 
-Every `<session>.applied' in the queue directory and in its archive is
-read, since a fully applied queue's sidecar moves with its `.jsonl'
+Every `<session>.applied' in the queue directory and in its archive is a
+candidate, since a fully applied queue's sidecar moves with its `.jsonl'
 \(`claude-code-ide-org-archive-drained-queues').  The value read is each
 `applied' entry's pass time -- the one `bin/hooks/apply-detect' reads,
 here in elisp.  A pass that applied nothing, or only dismissed, leaves
-no new pass time and so is not seen."
+no new pass time and so is not seen.
+
+Three things since TODO.org :ID: 2f4c04a1, which found it parsing
+every watermark -- 136 on 2026-11-25 -- at each SessionStart, for every
+project's report alike:
+
+- *Only a file modified today is opened.*  Recording a pass rewrites
+  the file, so one untouched today cannot hold a pass time dated today;
+  the rest cost a stat.
+- *One reader*, `--queue-watermark-data', whose unreadable-file signal
+  \(TODO.org :ID: e9f8b780) is caught and the file skipped: an
+  unreadable watermark never counts as applied.
+- *Scoped.*  Under `--report-scope' a watermark counts only when its
+  session's queue events, from the `.jsonl' beside it, name a `cwd'
+  inside that root (`--events-in-report-scope').  Unscoped, unchanged.
+  Still consulted when scoped, by the user's decision of 2026-11-25:
+  with time tracking off they are the only evidence a pass ran
+  \(TODO.org :ID: 97b4f6a9)."
   (let ((dirs (list claude-code-ide-org-queue-directory
                     ;; Not `--queue-archive-directory', which creates it.
                     (expand-file-name "archive"
@@ -978,20 +995,40 @@ no new pass time and so is not seen."
     (dolist (dir dirs)
       (when (and (not found) (file-directory-p dir))
         (dolist (file (directory-files dir t "\\.applied\\'" t))
-          (unless found
-            (let ((data (ignore-errors
-                          (json-parse-string
-                           (with-temp-buffer
-                             (insert-file-contents file)
-                             (buffer-string))
-                           :object-type 'alist :null-object nil
-                           :false-object nil))))
-              (dolist (cell (and (listp data) (alist-get 'applied data)))
-                (let ((time (and (stringp (cdr cell))
-                                 (claude-code-ide-org--parse-iso8601 (cdr cell)))))
-                  (when (and time (claude-code-ide-org--today-p time))
-                    (setq found t)))))))))
+          (when (and (not found)
+                     (claude-code-ide-org--today-p
+                      (file-attribute-modification-time (file-attributes file))))
+            (let* ((sid (file-name-base file))
+                   (data (condition-case nil
+                             (claude-code-ide-org--queue-watermark-data sid file)
+                           (claude-code-ide-org-watermark-unreadable nil))))
+              (when (and (seq-some
+                          (lambda (cell)
+                            (let ((time (and (consp cell) (stringp (cdr cell))
+                                             (claude-code-ide-org--parse-iso8601
+                                              (cdr cell)))))
+                              (and time (claude-code-ide-org--today-p time))))
+                          (and (listp data) (alist-get 'applied data)))
+                         (or (not claude-code-ide-org--report-scope)
+                             (claude-code-ide-org--events-in-report-scope
+                              (claude-code-ide-org--queue-file-cwd-events
+                               (expand-file-name (concat sid ".jsonl") dir)))))
+                (setq found t)))))))
     found))
+
+(defun claude-code-ide-org--queue-file-cwd-events (file)
+  "The events of queue FILE as plists carrying only `:cwd', for scoping.
+
+Read raw rather than through `--queue-events': that one hides consumed
+events, which are exactly the ones a watermark's session is known by,
+and reads only the live directory.  A `cwd' is all the scope test asks."
+  (when (file-readable-p file)
+    (with-temp-buffer
+      (insert-file-contents file)
+      (let (out)
+        (while (re-search-forward "\"cwd\":\"\\([^\"]+\\)\"" nil t)
+          (push (list :cwd (match-string 1)) out))
+        (nreverse out)))))
 
 (defun claude-code-ide-org--items-in-report-scope (items)
   "ITEMS whose events name a `cwd' under `--report-scope'.
@@ -10001,8 +10038,10 @@ since the file is rewritten wholesale every time."
 (define-error 'claude-code-ide-org-watermark-unreadable
   "Queue watermark does not parse; left untouched, a copy kept beside it, repair by hand")
 
-(defun claude-code-ide-org--queue-watermark-data (session-id)
+(defun claude-code-ide-org--queue-watermark-data (session-id &optional file)
   "Return SESSION-ID's parsed watermark file as an alist, or nil.
+FILE reads that watermark instead, for one in the archive
+\(`claude-code-ide-org--applied-today-p').
 
 One reader for the whole file, because it carries two independent facts
 -- `applied' and `dismissed' -- and every writer therefore has to
@@ -10010,7 +10049,7 @@ round-trip the one it is not changing. A writer that serialized only its
 own key would silently erase the other, and that failure is a nasty one
 to diagnose from the symptom: dismissed items quietly reappearing reads
 as \"dismissal does not work\" rather than \"apply clobbered it\"."
-  (let ((file (claude-code-ide-org--queue-watermark-file session-id)))
+  (let ((file (or file (claude-code-ide-org--queue-watermark-file session-id))))
     ;; Absent and unreadable are different answers (TODO.org :ID:
     ;; e9f8b780).  Absent is "nothing applied yet", nil.  A file that is
     ;; there and will not parse used to read as nil too, so every event
@@ -18148,7 +18187,12 @@ heading, a child of whatever came last (TODO.org :ID: 97b4f6a9), and the
 choice of what to do instead is the human's; see
 `claude-code-ide-org--review-attention-ask'."
   (let* ((title claude-code-ide-org-review-attention-heading)
-         (file (claude-code-ide-org--capture-target-file))
+         ;; The scope stands in for the session, as a queued event's cwd
+         ;; does at apply: without it a consumer's scoped report resolved
+         ;; this repo's capture file, refused it below, and never found
+         ;; its own heading (TODO.org :ID: 2f4c04a1).
+         (file (claude-code-ide-org--capture-target-file
+                claude-code-ide-org--report-scope))
          ;; Respect a report's scope (TODO.org :ID: 43d479c8).
          ;; `--capture-target-file' falls back to this repo's own capture
          ;; file outside an MCP session, so a consumer's scoped report

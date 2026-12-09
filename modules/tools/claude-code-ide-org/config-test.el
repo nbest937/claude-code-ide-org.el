@@ -8662,6 +8662,82 @@ watermark that only dismissed, is not."
       (funcall write (expand-file-name "d.applied" dir) now)
       (should (claude-code-ide-org--ceremony-reviewed-today-p)))))
 
+;;; Scoped, mtime-prefiltered apply watermarks (TODO.org :ID: 2f4c04a1)
+
+(defmacro claude-code-ide-org-test--with-two-project-watermarks (&rest body)
+  "Two projects and a scratch queue: session sa ran in A and sb in B,
+each with one event; sb's watermark records a pass dated now.  Binds
+`qdir' and `a-root'."
+  (declare (indent 0))
+  `(claude-code-ide-org-test--with-two-projects
+     (let* ((qdir (make-temp-file "cciorg-wm-queue" t))
+            (claude-code-ide-org-queue-directory qdir)
+            (a-root (file-name-directory a-todo))
+            (now (format-time-string "%Y-%m-%dT%H:%M:%S%z")))
+       (unwind-protect
+           (progn
+             (dolist (pair (list (cons "sa" a-root) (cons "sb" b-root)))
+               (with-temp-file (expand-file-name (concat (car pair) ".jsonl") qdir)
+                 (insert (claude-code-ide-org-test--queue-event
+                          "2026-12-09T09:00:00-0600" "todo" "x" "DOING"
+                          (car pair) nil nil nil (cdr pair))
+                         "\n")))
+             (with-temp-file (expand-file-name "sb.applied" qdir)
+               (insert (format "{\"applied\":{\"2026-12-09T09:00:00-0600\":\"%s\"}}" now)))
+             ,@body)
+         (delete-directory qdir t)))))
+
+(ert-deftest claude-code-ide-org-test-applied-today-is-scoped-to-the-project ()
+  "B's apply today is not evidence A's pass ran: under A's scope only
+watermarks whose session ran in A count (TODO.org :ID: 2f4c04a1)."
+  (claude-code-ide-org-test--with-two-project-watermarks
+    (let ((claude-code-ide-org--report-scope a-root))
+      (should-not (claude-code-ide-org--applied-today-p)))
+    (let ((claude-code-ide-org--report-scope b-root))
+      (should (claude-code-ide-org--applied-today-p)))
+    (should (claude-code-ide-org--applied-today-p))))
+
+(ert-deftest claude-code-ide-org-test-applied-today-opens-only-todays-watermarks ()
+  "A watermark not modified today is never parsed, whatever it says: of
+two, only the one touched today reaches the reader (TODO.org :ID:
+2f4c04a1)."
+  (claude-code-ide-org-test--with-two-project-watermarks
+    (let ((stale (expand-file-name "sb.applied" qdir))
+          (reads nil))
+      (set-file-times stale (time-subtract nil (days-to-time 2)))
+      (cl-letf* ((real (symbol-function 'claude-code-ide-org--queue-watermark-data))
+                 ((symbol-function 'claude-code-ide-org--queue-watermark-data)
+                  (lambda (&rest args) (push args reads) (apply real args))))
+        (should-not (claude-code-ide-org--applied-today-p))
+        (should-not reads)
+        (with-temp-file (expand-file-name "sa.applied" qdir)
+          (insert "{\"applied\":{}}"))
+        (should-not (claude-code-ide-org--applied-today-p))
+        (should (= (length reads) 1))))))
+
+(ert-deftest claude-code-ide-org-test-applied-today-skips-an-unreadable-watermark ()
+  "A watermark that will not parse is skipped, never counted as applied,
+and does not stop the others being read (TODO.org :ID: 2f4c04a1)."
+  (claude-code-ide-org-test--with-two-project-watermarks
+    (with-temp-file (expand-file-name "sa.applied" qdir) (insert "{not json"))
+    (should (claude-code-ide-org--applied-today-p))
+    (delete-file (expand-file-name "sb.applied" qdir))
+    (should-not (claude-code-ide-org--applied-today-p))))
+
+(ert-deftest claude-code-ide-org-test-attention-target-follows-the-report-scope ()
+  "Under B's scope the attention heading is B's, not the capture
+default's refused (TODO.org :ID: 2f4c04a1, plan step 4): a consumer's
+session start used to find no attention heading at all."
+  (claude-code-ide-org-test--with-two-projects
+    (let ((claude-code-ide-org-review-attention-heading "Review attention"))
+      (with-temp-file b-todo
+        (insert "#+TODO: TODO | DONE\n\n* Review attention\n"))
+      (let ((claude-code-ide-org--report-scope b-root))
+        (let ((m (claude-code-ide-org--review-attention-target)))
+          (should m)
+          (should (equal (file-truename (buffer-file-name (marker-buffer m)))
+                         (file-truename b-todo))))))))
+
 (ert-deftest claude-code-ide-org-test-review-apply-reports-unresolvable-id ()
   "A bad :ID: is reported, not thrown, and does not count as applied."
   (claude-code-ide-org-test--with-heading
