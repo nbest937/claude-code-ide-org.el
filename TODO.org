@@ -291,6 +291,14 @@ validation is described as covering "any enclosing marketplace entry", which
 reads as tolerant of none — but that is a reading, not a test, and =--dry-run=
 settles it in one command.
 
+*Decided 2026-12-09 (the user): a release tag has the form =v0.0.1=*, as in
+noodle-salesman. So =claude plugin tag=, which names its tag
+={name}--v{version}=, does not create the tag. Whether its =--dry-run= is still
+worth calling to compare the manifest against a marketplace entry is for the
+check's design. The version-versus-tag assertion compares =plugin.json= with a
+=v= tag.
+
+
 
 ** TODO Stories are not composed in the classic sense: nothing asks for a user, the value delivered, or acceptance criteria
 :PROPERTIES:
