@@ -297,6 +297,10 @@ settles it in one command.
 :ID:       7e4968ab-b11c-4a49-a331-8979ff48ab9d
 :CREATED:  [2026-11-25 Wed 11:13]
 :END:
+:LOGBOOK:
+CLOCK: [2026-12-09 Wed 15:29]--[2026-12-09 Wed 15:32] =>  0:03
+- [2026-12-09 Wed 15:29]--[2026-12-09 Wed 15:32] track the proposal, record the deferral
+:END:
 :PLAN:
 
 :END:
@@ -328,6 +332,16 @@ CLOCK: [2026-10-27 Tue 11:10]--[2026-10-27 Tue 11:11] =>  0:01
 - [2026-10-27 Tue 11:10]--[2026-10-27 Tue 11:11] add the story-children membership rule to the plan
 CLOCK: [2026-11-25 Wed 11:24]--[2026-11-25 Wed 11:25] =>  0:01
 - [2026-11-25 Wed 11:24]--[2026-11-25 Wed 11:25] record that noodle-salesman stories span slices
+CLOCK: [2026-12-01 Tue 08:10]--[2026-12-01 Tue 08:11] =>  0:01
+- [2026-12-01 Tue 08:10]--[2026-12-01 Tue 08:11] assigned at review
+CLOCK: [2026-12-01 Tue 08:17]--[2026-12-01 Tue 08:18] =>  0:01
+- [2026-12-01 Tue 08:17]--[2026-12-01 Tue 08:18] assigned at review
+CLOCK: [2026-12-01 Tue 08:29]--[2026-12-01 Tue 08:30] =>  0:01
+- [2026-12-01 Tue 08:29]--[2026-12-01 Tue 08:30] assigned at review
+CLOCK: [2026-12-01 Tue 08:31]--[2026-12-01 Tue 08:32] =>  0:01
+- [2026-12-01 Tue 08:31]--[2026-12-01 Tue 08:32] record the :KIND: story decisions
+CLOCK: [2026-12-01 Tue 08:41]--[2026-12-01 Tue 08:42] =>  0:01
+- [2026-12-01 Tue 08:41]--[2026-12-01 Tue 08:42] assigned at review
 :END:
 :PLAN:
 
@@ -3640,6 +3654,7 @@ Open questions:
   promoted out of the review story; no longer inherits
 - Tags ":code:bounded:" from ":code:"     [2026-11-25 Wed 15:03] \\
   classified at brainstorm: one function and its one caller
+- [2026-11-25 Wed 15:34]--[2026-11-25 Wed 15:34] record the scoped watermark design
 :END:
 :PLAN:
 Bounded: claude-code-ide-org--applied-today-p and its one caller,
@@ -17871,4 +17886,22 @@ CLOCK: [2026-11-25 Wed 15:04]--[2026-11-25 Wed 15:05] =>  0:01
 - [2026-11-25 Wed 15:04]--[2026-11-25 Wed 15:05] note 0e2f2e2f and 2f4c04a1 planned in 3bfa593c
 CLOCK: [2026-11-25 Wed 15:10]--[2026-11-25 Wed 15:12] =>  0:02
 - [2026-11-25 Wed 15:10]--[2026-11-25 Wed 15:12] assigned at review
+CLOCK: [2026-11-25 Wed 15:35]--[2026-11-25 Wed 15:36] =>  0:01
+- [2026-11-25 Wed 15:35]--[2026-11-25 Wed 15:36] commit apply pass; review story-kind proposal
+:END:
+
+
+*** 2026-12 December
+
+
+**** 2026-12-09 Wednesday
+:PROPERTIES:
+:ID:       22489870-b80a-4b88-bc00-48b546699b7b
+:CREATED:  [2026-12-09 Wed 15:21]
+:END:
+:LOGBOOK:
+CLOCK: [2026-12-09 Wed 15:21]--[2026-12-09 Wed 15:23] =>  0:02
+- [2026-12-09 Wed 15:21]--[2026-12-09 Wed 15:23] assigned at review
+CLOCK: [2026-12-09 Wed 15:26]--[2026-12-09 Wed 15:29] =>  0:03
+- [2026-12-09 Wed 15:26]--[2026-12-09 Wed 15:29] assigned at review
 :END:
