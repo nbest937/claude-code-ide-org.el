@@ -91,6 +91,10 @@ Run after the core's items 1-5.
    PR is open, queue `REVIEW` on it and take the `NEXT` slice instead.
    This was the old command's own check, kept here when the keyword took
    over in the shipped core (PR #36 review, 2026-10-09).
+   **A draft PR does not count: it is still in hand.** Only a PR marked
+   ready for review is waiting (`isDraft` in `gh pr list --json`). PR #48
+   was opened as a draft to push work in progress, and the slice kept
+   being worked under it (2026-12-10).
 
 ---
 
