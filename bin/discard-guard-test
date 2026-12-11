@@ -130,6 +130,14 @@ check "refused: -C values compose" 2 "$(run e1 "git -C $tmp -C dirty checkout --
 check "refused: cd repo && git restore" 2 "$(run e1 "cd $d && git restore TODO.org" "$out")"
 check "refused: (cd repo && git checkout --)" 2 "$(run e1 "(cd $d && git checkout -- TODO.org)" "$out")"
 check "refused: a bare cd goes home, then cd repo" 2 "$(run e1 "cd; cd $d; git reset --hard" "$out")"
+# cd's options and the directory stack (PR #48 review): an option word
+# was taken for the directory, which resolved home and failed open.
+check "refused: cd -P repo && reset" 2 "$(run e1 "cd -P $d && git reset --hard" "$out")"
+check "refused: cd -- repo && reset" 2 "$(run e1 "cd -- $d && git reset --hard" "$out")"
+check "refused: cd - returns to the repo" 2 "$(run e1 "cd $out; cd -; git reset --hard" "$d")"
+check "refused: popd returns to the repo" 2 "$(run e1 "pushd $out; popd; git reset --hard" "$d")"
+check "refused: a bare pushd swaps back to the repo" 2 "$(run e1 "pushd $out; pushd; git reset --hard" "$d")"
+check "passes: pushd -P out of the repo" 0 "$(run e2 "pushd -P $out && git reset --hard" "$d")"
 check "passes: (cd repo) does not leak past its )" 0 "$(run e2 "(cd $d) ; git checkout -- x.org" "$c")"
 check "passes: git -C clean-repo reset --hard from a dirty one" 0 "$(run e2 "git -C $c reset --hard" "$d")"
 check "passes: an absolute path in another repo" 0 "$(run e2 "git checkout -- $c/TODO.org" "$d")"

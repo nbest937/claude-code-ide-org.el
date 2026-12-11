@@ -31,7 +31,8 @@
 # git; fails open.
 #
 # Each segment is judged in its own directory (TODO.org :ID: b0e46168).
-# It starts at the payload's cwd; a cd or pushd segment moves it, a
+# It starts at the payload's cwd; a cd, pushd or popd segment moves it
+# (options skipped, cd - and the pushd stack followed), a
 # leading ( saves it and a trailing ) restores it, and each -C composes
 # onto it as git does. The repository, its prefix and its dirty set are
 # then that directory's, and an absolute path is compared physically
@@ -190,7 +191,7 @@ segments() {
       print out }'
 }
 
-hit="" allowed=0 dir="$cwd" saved=()
+hit="" allowed=0 dir="$cwd" olddir="$cwd" saved=() dstack=()
 # One command line may chain several; judge each segment on its own, in
 # its own directory.
 while IFS= read -r seg; do
@@ -209,9 +210,35 @@ while IFS= read -r seg; do
   if (( ${#words[@]} )); then
     case "${words[0]}" in
       cd|pushd)
-        # A failed cd leaves the directory where it was, as the shell does.
-        if [[ "${words[1]:-}" != "-" ]]; then
-          next="$(resolve "$dir" "${words[1]:-$HOME}")" && dir="$next"
+        # Options before the operand (PR #48 review): -P, -L, -e, -@ and a
+        # closing --. Taken for the operand, an option resolved home and
+        # the guard failed open.
+        op_i=1
+        while [[ "${words[op_i]:-}" == -?* ]]; do
+          [[ "${words[op_i]}" == "--" ]] && { op_i=$((op_i + 1)); break; }
+          op_i=$((op_i + 1))
+        done
+        op="${words[op_i]-}" next=""
+        if [[ "${words[0]}" == cd ]]; then
+          if [[ -z "$op" ]]; then next="$HOME"
+          elif [[ "$op" == "-" ]]; then next="$olddir"
+          else next="$(resolve "$dir" "$op")"
+          fi
+        elif [[ -z "$op" ]]; then
+          # A bare pushd swaps with the top of the stack.
+          if (( ${#dstack[@]} )); then
+            next="${dstack[${#dstack[@]}-1]}"; dstack[${#dstack[@]}-1]="$dir"
+          fi
+        elif [[ "$op" != [+-][0-9]* ]]; then
+          next="$(resolve "$dir" "$op")" && dstack+=("$dir")
+        fi
+        # A failed cd leaves the directory where it was, as the shell does;
+        # so does a stack rotation (+N), which this does not follow.
+        [[ -n "$next" ]] && { olddir="$dir"; dir="$next"; } ;;
+      popd)
+        if (( ${#dstack[@]} )); then
+          olddir="$dir"; dir="${dstack[${#dstack[@]}-1]}"
+          unset 'dstack[${#dstack[@]}-1]'
         fi ;;
       git|*/git)
         if discards "${words[@]}"; then
