@@ -1021,13 +1021,21 @@ project's report alike:
 
 Read raw rather than through `--queue-events': that one hides consumed
 events, which are exactly the ones a watermark's session is known by,
-and reads only the live directory.  A `cwd' is all the scope test asks."
+and reads only the live directory.  A `cwd' is all the scope test asks.
+
+Each distinct cwd once (PR #48 review): the scope test resolves every
+one it is given, and a long session repeats one cwd on thousands of
+lines.  Read as the JSON string it is, so an escaped quote in a path
+does not cut it short."
   (when (file-readable-p file)
     (with-temp-buffer
       (insert-file-contents file)
-      (let (out)
-        (while (re-search-forward "\"cwd\":\"\\([^\"]+\\)\"" nil t)
-          (push (list :cwd (match-string 1)) out))
+      (let ((seen (make-hash-table :test 'equal)) out)
+        (while (re-search-forward "\"cwd\":\\(\"\\(?:[^\"\\\\]\\|\\\\.\\)*\"\\)" nil t)
+          (let ((cwd (ignore-errors (json-parse-string (match-string 1)))))
+            (when (and (stringp cwd) (not (gethash cwd seen)))
+              (puthash cwd t seen)
+              (push (list :cwd cwd) out))))
         (nreverse out)))))
 
 (defun claude-code-ide-org--items-in-report-scope (items)

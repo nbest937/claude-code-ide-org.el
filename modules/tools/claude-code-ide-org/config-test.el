@@ -8747,6 +8747,20 @@ each with one event; sb's watermark records a pass dated now.  Binds
              ,@body)
          (delete-directory qdir t)))))
 
+(ert-deftest claude-code-ide-org-test-queue-file-cwd-events-are-distinct-and-whole ()
+  "Each distinct cwd once, however many lines carry it, so the scope test
+resolves it once rather than once per line; and a path holding an
+escaped quote is read whole (PR #48 review, TODO.org :ID: 2f4c04a1)."
+  (let ((file (make-temp-file "cciorg-cwds" nil ".jsonl")))
+    (unwind-protect
+        (progn
+          (with-temp-file file
+            (dotimes (_ 3) (insert "{\"kind\":\"pause\",\"cwd\":\"/repo/a\"}\n"))
+            (insert "{\"kind\":\"pause\",\"cwd\":\"/repo/say \\\"hi\\\"\"}\n"))
+          (should (equal (claude-code-ide-org--queue-file-cwd-events file)
+                         (list (list :cwd "/repo/a") (list :cwd "/repo/say \"hi\"")))))
+      (delete-file file))))
+
 (ert-deftest claude-code-ide-org-test-applied-today-is-scoped-to-the-project ()
   "B's apply today is not evidence A's pass ran: under A's scope only
 watermarks whose session ran in A count (TODO.org :ID: 2f4c04a1)."
