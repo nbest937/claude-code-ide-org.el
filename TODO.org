@@ -2,6 +2,53 @@
 #+TAGS: code prose research spike bounded arch
 #+ARCHIVE: DONE.org::datetree/
 #+STARTUP: logdrawer logdone content
+* TODO The tools server's Origin and Host refusal was never checked against Warp, its other client :code:
+:PROPERTIES:
+:ID:       14790c11-1aee-4f2d-94e7-e0a7f42797ff
+:CREATED:  [2026-12-11 Fri 11:40]
+:CATEGORY: Tools
+:END:
+
+Found by the [[https://github.com/nbest937/claude-code-ide-org.el/pull/48][PR #48]] review of [[id:8c4a3aea-3208-46c8-a491-2ff024fbf822][8c4a3aea]]. The refusal of a browser Origin and a
+non-loopback Host was measured only against Claude Code's requests, but Warp
+reads .warp/.mcp.json and calls the same HTTP server, and a tunnel (an untracked
+.ngrok/ sits in the repo) would send a non-loopback Host. If Warp sends an
+Origin header, every org tool call from it gets a bare 403 and the only trace is
+a message in Emacs. Needs the user: call one org tool from Warp against the live
+server, and record what Warp sends and whether it passes in the defcustom's
+docstring.
+
+* TODO The unreadable-watermark warning names every project's sessions, though the reports carrying it are confined to the session's project :code:
+:PROPERTIES:
+:ID:       398f68c9-1a58-4759-81b9-69a3b3adcbc7
+:CREATED:  [2026-12-11 Fri 11:40]
+:CATEGORY: Queue
+:END:
+
+Found by the [[https://github.com/nbest937/claude-code-ide-org.el/pull/48][PR #48]] review of [[id:e9f8b780-c93b-41f9-b146-1c4695283af9][e9f8b780]]. --queue-unreadable-watermarks checks
+every session, so org_pending_updates, the session-start report and the review
+header name a corrupt watermark from any project, while everything else in them
+is confined to --report-scope: a corrupt watermark from this repo's session
+shows as UNREADABLE in noodle-salesman's reports. Proposal: when --report-scope
+is bound, keep only the sessions whose queue file names a cwd in scope, through
+--queue-file-cwd-events and --events-in-report-scope as --applied-today-p does.
+
+* TODO An archive merge that fails after its append leaves the merged lines unconsumed and a .merging- temp file stranded :code:
+:PROPERTIES:
+:ID:       fc97394e-0ec4-4941-8912-aeb7e218618d
+:CREATED:  [2026-12-11 Fri 11:40]
+:CATEGORY: Queue
+:END:
+
+Found by the [[https://github.com/nbest937/claude-code-ide-org.el/pull/48][PR #48]] review of [[id:c0a21a0f-89ed-4b66-b7ed-acbfd5583015][c0a21a0f]]'s archive merge. The merge appends the
+live lines to the archived file before it writes the merged watermark, so if
+--queue-watermark-write signals after the append (disk full, permissions), the
+appended lines carry no applied or dismissed keys, a .merging- temp file is left
+behind, and the live .applied stays. A later restore-queue then offers every
+merged live event as unapplied. Proposal: write the merged watermark first,
+since it is a superset and harmless alone, then append; or wrap the tail in
+condition-case and rename the temp file back on failure.
+
 * TODO The ceremony report's twin candidates ignore the report scope, so another project's session start lists this repo's headings :code:
 :PROPERTIES:
 :ID:       6a187ab1-d509-4f25-9ea9-a839bfff8a90
@@ -2471,6 +2518,13 @@ working rule (load config.el only from the slice branch), not filed, since the
 slice's merge ends it.
 
 Not done: nothing.
+
+Review rework, 2026-12-11. The first fix's test checked only that an identical
+amend was skipped and a different one landed; nothing tried a needle that was a
+fragment of a line, which is the case the review found. The new test failed
+against the old check before the fix. Case folding was a second instance of the
+same breadth, caught while writing the fix: re-search-forward follows
+case-fold-search, so the check binds it nil. Nothing left unfiled.
 :END:
 
 --review-apply records the applied set only after settle-slices,
@@ -2486,6 +2540,13 @@ Not done: nothing.
 Resolved 2026-11-13: apply records the items it applied before anything else can
 interrupt it, and an amend whose text already stands in its body or drawer is
 not inserted again. On the slice's branch, feature/tracker-record-loss.
+
+[[https://github.com/nbest937/claude-code-ide-org.el/pull/48][PR #48]] review: the repeat check matched any whitespace-collapsed substring of
+the region, so a new amend that was only part of a longer line was dropped as a
+repeat. Fixed in 90d9e63: a repeat is the whole amend standing on lines of its
+own, compared case-sensitively, with any whitespace run between words matching
+any other.
+
 
 
 * TODO footnote-check blocks every stop when its loop-guard file cannot be written :code:
@@ -2562,6 +2623,10 @@ real command line took 53 ms through the hook.
 Not done, and not worth filing: words are still split on whitespace, so a quoted
 directory containing a space is misread. The header already accepts this for
 paths, as good enough for a backstop.
+
+Review rework, 2026-12-11. Five new refusal cases failed against the old guard
+first. A subshell saves the directory but not the pushd stack, which is accepted
+for a backstop. Nothing left unfiled.
 :END:
 
 hits() prefixes the session's repo-relative directory onto every path, so
@@ -2579,6 +2644,13 @@ Resolved in commit [[orgit-rev:./::b602544][b602544]]: each segment is judged in
 by cd and pushd, scoped by parentheses and composed with every -C, and an
 absolute path is compared physically against that repository's top. Held in
 REVIEW until the slice's PR.
+
+[[https://github.com/nbest937/claude-code-ide-org.el/pull/48][PR #48]] review: cd -P dir and cd -- dir took the option for the directory, which
+resolved home, so a discard in the repository was allowed; a bare pushd went
+home and popd was ignored. Fixed in 2fb7568: options are skipped before the
+operand, cd - returns to the previous directory, and pushd and popd follow a
+stack. A stack rotation (+N) leaves the directory where it was.
+
 
 
 
@@ -3227,6 +3299,14 @@ heading; the fixture now takes the first headings whose titles name no id
 
 Not done: nothing. The probe's leftover NEXT awaits the user's dismissal in the
 review buffer.
+
+Review rework, 2026-12-11. The review proposed consuming an eid line by its eid
+or its ts, which would reopen the same-second bug this heading closed. The
+uniqueness test keeps both: the existing same-second tests now write the sibling
+line they describe, which they had left implicit, and a new test covers the
+unique second. Checked live after reload: the pending count was unchanged, and
+the 12-09 items still listed belong to a session with no watermark at all.
+Nothing left unfiled.
 :END:
 A session's .applied file keys each consumed or dismissed event by its ts
 string, to the second, so two events queued in the same second share one key and
@@ -3249,6 +3329,14 @@ Resolved 2026-11-13: every queue event carries a writer-assigned eid, and
 consumption is keyed by it (or by ts on a line written before eids), so two
 events of one second are applied and dismissed apart. On the slice's branch,
 feature/tracker-record-loss.
+
+[[https://github.com/nbest937/claude-code-ide-org.el/pull/48][PR #48]] review: an image running the old config.el records the eid lines it
+applies by ts, so on reload every one came back as pending. Fixed in bd30c87: an
+eid line is also consumed by its ts when no other line of the session shares
+that second, since then the ts key can only be its own. A shared second stays
+ambiguous and pending, as the original decision required. The same rule is in
+bin/hooks/review-start.
+
 
 
 * TODO Burying the review buffer stamps the ceremony done while apply failures are still pending, though the session-start docstring says it waits for them :code:bounded:
@@ -3328,6 +3416,15 @@ an apply failed, …". noodle-salesman's read "Today's review-and-planning pass
 has not been run yet", unaffected. The same reading showed noodle-salesman's
 report listing this repo's twin candidates, a separate scope leak, filed as
 [[id:6a187ab1-d509-4f25-9ea9-a839bfff8a90][6a187ab1]].
+
+Review rework, 2026-12-11. Both misses came from making the stamp per project
+without asking who writes the other projects' stamps: the global stamp had done
+that for free, and the live acceptance tested a pass that applied nothing for
+noodle-salesman, so the daily nag never showed. The eq comparison rested on a
+premise the re-entry change itself broke, since re-entry rebuilds the items.
+Each new test failed against the old code first. Not yet seen live: a
+noodle-salesman session start reading its stamp after a bury here; it shows at
+the next pass that applies its items.
 :END:
 The ceremony's done stamp is one file for every project, so one project's bury
 silences every other project's session-start report for the day. It is also
@@ -3341,6 +3438,16 @@ Resolved in commit [[orgit-rev:./::385f460][385f460]]: the stamp is one file per
 writes none while an apply in the pass failed in the project it closes; the
 steps and the repeater are unaffected. Held in REVIEW until the slice's PR, with
 the live acceptance.
+
+[[https://github.com/nbest937/claude-code-ide-org.el/pull/48][PR #48]] review, two findings, fixed in e9790ff. Failed items were matched by eq,
+so after g, re-entering the review or a dismissal, a failure that later landed
+still held the stamp; they now match by their events' session and key, and one
+since applied or dismissed holds nothing. And the bury wrote only the capture
+target's stamp, so another project's session start called its ceremony
+unfinished every day; it now stamps each other project that is not due, not
+stamped today and clean in the pass, and leaves a project still due to its own
+session start.
+
 
 
 
@@ -3875,6 +3982,10 @@ this repo it read t, from today's apply pass; the attention target resolved
 under the scope. bin/check-image reports fresh.
 
 Nothing is owed. The plan had no live acceptance beyond the tests.
+
+Review rework, 2026-12-11. The new test failed against the old scan first. The
+unreadable-watermark warning, the same scope fault one function over, is filed
+as [[id:398f68c9-1a58-4759-81b9-69a3b3adcbc7][398f68c9]].
 :END:
 
 Review finding 9 on [[https://github.com/nbest937/claude-code-ide-org.el/pull/37][PR #37]]. --applied-today-p reads every project's watermarks,
@@ -3889,6 +4000,11 @@ Resolved in commit [[orgit-rev:./::f157e38][f157e38]]: only watermarks modified 
 the one reader, and under a scope only those whose session ran in it count; the
 attention-heading half now follows the scope too. Held in REVIEW until the
 slice's PR.
+
+[[https://github.com/nbest937/claude-code-ide-org.el/pull/48][PR #48]] review: the scoped check resolved one cwd per queue line, thousands in a
+long session, and a path with an escaped quote was cut short. Fixed in fba9171:
+the cwd scan returns each distinct cwd once, each read as the JSON string it is.
+
 
 
 
