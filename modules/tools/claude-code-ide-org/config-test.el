@@ -3365,6 +3365,45 @@ used to insert it again."
                        (how-many "The body sentence, written once\\."
                                  (point-min) (point-max)))))))))
 
+(ert-deftest claude-code-ide-org-test-apply-amend-inside-a-longer-line-still-lands ()
+  "An amend whose text is only part of a line already in the body is
+new, and lands (PR #48 review, TODO.org :ID: d3468075).  The repeat
+check once matched any substring, so \"Blocked on foo\" was dropped
+from a body holding \"Blocked on foobar until review.\"  A repeat is
+the whole amend standing on lines of its own, refilled or not."
+  (claude-code-ide-org-test--with-capture-file
+    (should-not (string-prefix-p "Error" (claude-code-ide-org-capture
+                                          "Amended twice" nil nil nil "TODO" "Test")))
+    (org-id-update-id-locations (list capture-file))
+    (let ((id (with-temp-buffer
+                (insert-file-contents capture-file)
+                (re-search-forward "^:ID: +\\(\\S-+\\)")
+                (match-string 1)))
+          (claude-code-ide-org--review-apply-warnings nil))
+      (should (string-prefix-p "Amended" (claude-code-ide-org-amend
+                                          id "Blocked on foobar until review.")))
+      (should (string-prefix-p "Amended" (claude-code-ide-org-amend
+                                          id "Waiting on the
+reviewer, who was asked.")))
+      (claude-code-ide-org--at-id
+       id (lambda ()
+            (claude-code-ide-org--review-apply-amend
+             (list :type 'amend :id id :text "Blocked on foo"))
+            ;; The same words refilled onto one line: still a repeat.
+            (claude-code-ide-org--review-apply-amend
+             (list :type 'amend :id id :text "Waiting on the reviewer, who was asked."))
+            ;; Case matters: this is different text.
+            (claude-code-ide-org--review-apply-amend
+             (list :type 'amend :id id :text "blocked on foobar until review."))
+            (save-buffer)))
+      (should (string-match-p "^Blocked on foo$"
+                              (claude-code-ide-org-test--disk-contents capture-file)))
+      (should (let ((case-fold-search nil))
+                (string-match-p "^blocked on foobar until review\\.$"
+                                (claude-code-ide-org-test--disk-contents capture-file))))
+      (should (= 1 (cl-count-if (lambda (w) (string-match-p "amend already present" w))
+                                claude-code-ide-org--review-apply-warnings))))))
+
 (ert-deftest claude-code-ide-org-test-capture-refuses-a-leading-todo-keyword ()
   "A title starting with a TODO keyword must be refused, not written.
 

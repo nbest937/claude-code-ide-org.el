@@ -12848,21 +12848,29 @@ deferred write must mean what the immediate one would have."
 
 The region is the one `org_edit' matches in: the heading's own body,
 or with DRAWER the inside of that drawer (`claude-code-ide-org--edit-region').
-Compared with runs of whitespace collapsed, so a paragraph refilled or
+TEXT counts only as a whole: it must start at the beginning of a line
+and end at the end of one, as an inserted amend does.  Text that is
+merely part of a longer line is new (PR #48 review): \"Blocked on foo\"
+is not a repeat of \"Blocked on foobar until review.\"  Between words
+any run of whitespace matches any other, so a paragraph refilled or
 re-indented since it was written still counts -- the same text, laid
 out differently, is a repeat.  TEXT is the amend's final form, escaped,
 linked and filled exactly as it would be inserted.
 
 The cost is accepted (TODO.org :ID: d3468075): two deliberately
 identical amends to one heading land once, with a warning."
-  (let ((needle (string-trim (or text "")))
+  (let ((words (split-string (or text "") "[ \t\n]+" t))
         (region (claude-code-ide-org--edit-region drawer)))
     (and region
-         (not (string-empty-p needle))
-         (let ((squash (lambda (s) (replace-regexp-in-string "[ \t\n]+" " " s))))
-           (string-search (funcall squash needle)
-                          (funcall squash (buffer-substring-no-properties
-                                           (car region) (cdr region))))))))
+         words
+         (save-excursion
+           (goto-char (car region))
+           (let ((case-fold-search nil))
+             (re-search-forward
+              (concat "^[ \t]*"
+                      (mapconcat #'regexp-quote words "[ \t\n]+")
+                      "[ \t]*$")
+              (cdr region) t))))))
 
 (defun claude-code-ide-org--review-apply-capture (item)
   "Write ITEM's captured heading.  Nil on success, an error string otherwise.
