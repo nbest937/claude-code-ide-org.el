@@ -15124,13 +15124,14 @@ session start then found nothing due and never archived."
 (defmacro claude-code-ide-org-test--with-bury-ceremony (a-days b-days failed-in &rest body)
   "Two projects whose ceremony repeaters sit A-DAYS and B-DAYS from today,
 the steps stubbed to record their calls in `steps' and the stamp in
-`stamped'; BODY runs after a bury of a review buffer with a pass open.
+`stamped' (A's) and `stamps' (each project root stamped, A's included);
+BODY runs after a bury of a review buffer with a pass open.
 A is the capture target, so A's are the steps a bury acts on.  FAILED-IN,
 `a' or `b' or nil, is the project whose one item failed to apply in the
 pass.  Binds `scheduled', a function returning a file's SCHEDULED date."
   (declare (indent 3))
   `(claude-code-ide-org-test--with-two-projects
-     (let ((steps nil) (stamped nil))
+     (let ((steps nil) (stamped nil) (stamps nil))
        (dolist (pair (list (cons a-todo ,a-days) (cons b-todo ,b-days)))
          (with-temp-file (car pair)
            (insert "#+TODO: TODO | DONE\n\n* TODO Archive closed tasks daily\n"
@@ -15150,7 +15151,13 @@ pass.  Binds `scheduled', a function returning a file's SCHEDULED date."
                   (lambda (&rest _) (push 'datetree steps) 0))
                  ((symbol-function 'claude-code-ide-org--ceremony-done-today-p) #'ignore)
                  ((symbol-function 'claude-code-ide-org-mark-ceremony-done)
-                  (lambda (&optional s) (setq stamped (or s t)))))
+                  (lambda (&optional s)
+                    (let ((root (and claude-code-ide-org--report-scope
+                                     (directory-file-name
+                                      (file-truename claude-code-ide-org--report-scope)))))
+                      (push root stamps)
+                      (when (equal root (directory-file-name (file-truename a-root)))
+                        (setq stamped (or s t)))))))
          (with-temp-buffer
            (claude-code-ide-org-review-mode)
            (setq claude-code-ide-org--review-pass-open t)
@@ -15221,6 +15228,31 @@ closes was clean for A (TODO.org :ID: 0e2f2e2f)."
     (should (equal (reverse steps) '(slices drawers spacing archived sorted datetree)))
     (should stamped)))
 
+;; Another project's stamp, from this Emacs's one bury (PR #48 review,
+;; TODO.org :ID: 0e2f2e2f).  The review buffer closes a pass over every
+;; project's queue, but its scope is the capture target's, so nothing
+;; ever stamped B: B's session start called its ceremony unfinished daily.
+
+(ert-deftest claude-code-ide-org-test-bury-stamps-another-projects-finished-ceremony ()
+  "B not due -- its steps ran at its own session start -- and clean in
+this pass: the bury stamps B as well as A."
+  (claude-code-ide-org-test--with-bury-ceremony 2 2 nil
+    (should stamped)
+    (should (member (directory-file-name (file-truename b-root)) stamps))))
+
+(ert-deftest claude-code-ide-org-test-bury-leaves-another-projects-due-ceremony ()
+  "B still due is left alone: its steps have not run, and only its own
+session start, which can commit what they change, runs them."
+  (claude-code-ide-org-test--with-bury-ceremony 2 -3 nil
+    (should-not (member (directory-file-name (file-truename b-root)) stamps))
+    (should-not (member 'archived steps))))
+
+(ert-deftest claude-code-ide-org-test-bury-holds-another-projects-stamp-on-its-failure ()
+  "A failure in B's item holds B's stamp, as it would A's."
+  (claude-code-ide-org-test--with-bury-ceremony 2 2 'b
+    (should stamped)
+    (should-not (member (directory-file-name (file-truename b-root)) stamps))))
+
 (ert-deftest claude-code-ide-org-test-ceremony-stamp-is-per-project ()
   "A's stamp leaves B's ceremony unstamped, so B's session start still
 reports it (TODO.org :ID: 0e2f2e2f): one global file let one project's
@@ -15255,6 +15287,44 @@ later apply lands leaves the list (TODO.org :ID: 0e2f2e2f)."
       (should (equal (length claude-code-ide-org--review-failed-items) 2))
       (claude-code-ide-org--review-note-failures (list :failed nil :items (list x)))
       (should (equal claude-code-ide-org--review-failed-items (list y))))))
+
+(ert-deftest claude-code-ide-org-test-review-failures-match-a-rebuilt-item ()
+  "A failed item is recognised by its events, not by object identity
+(PR #48 review, TODO.org :ID: 0e2f2e2f).  `g' and re-entering the
+review rebuild every item as a fresh plist, so a failure retried after
+either and landed used to stay in the list and hold the stamp."
+  (with-temp-buffer
+    (claude-code-ide-org-review-mode)
+    (let ((make (lambda () (list :id "x" :events (list (list :session-id "s"
+                                                             :key "k1"))))))
+      (claude-code-ide-org--review-note-failures
+       (list :failed (list (funcall make)) :items nil))
+      ;; The same failure again, rebuilt: one entry, not two.
+      (claude-code-ide-org--review-note-failures
+       (list :failed (list (funcall make)) :items nil))
+      (should (= 1 (length claude-code-ide-org--review-failed-items)))
+      ;; Rebuilt again, and landed: it leaves the list.
+      (claude-code-ide-org--review-note-failures
+       (list :failed nil :items (list (funcall make))))
+      (should-not claude-code-ide-org--review-failed-items))))
+
+(ert-deftest claude-code-ide-org-test-review-failure-settled-since-holds-nothing ()
+  "A failed item whose events have since been applied or dismissed no
+longer counts as failed (PR #48 review, TODO.org :ID: 0e2f2e2f).  A
+dismissal is a human's decision that the item never applies, so the
+pass finished; it used to hold the stamp anyway."
+  (claude-code-ide-org-test--with-queue
+    (let ((applied (list :id "x" :events (list (list :session-id "sess-a" :key "ka"))))
+          (dismissed (list :id "y" :events (list (list :session-id "sess-a" :key "kd"))))
+          (pending (list :id "z" :events (list (list :session-id "sess-a" :key "kp"))))
+          (unkeyed (list :id "w" :events (list (list :cwd "/somewhere/")))))
+      (claude-code-ide-org--queue-mark-applied "sess-a" '("ka"))
+      (claude-code-ide-org--queue-mark-dismissed "sess-a" '("kd") "never applies")
+      (should (claude-code-ide-org--review-item-settled-p applied))
+      (should (claude-code-ide-org--review-item-settled-p dismissed))
+      (should-not (claude-code-ide-org--review-item-settled-p pending))
+      ;; With nothing to look up, it still counts: never settled by default.
+      (should-not (claude-code-ide-org--review-item-settled-p unkeyed)))))
 
 (ert-deftest claude-code-ide-org-test-session-start-payload-carries-both-reports ()
   "One hook, one payload, either half optional.

@@ -18883,8 +18883,7 @@ logging completes normally."
                ;; repeater are unaffected (TODO.org :ID: 0e2f2e2f, the
                ;; user, 2026-11-25).  A failure left in place is reported
                ;; again each day until resolved, as intended.
-               (held (length (claude-code-ide-org--items-in-report-scope
-                              claude-code-ide-org--review-failed-items))))
+               (held (claude-code-ide-org--review-held-count)))
           (cond
            ((claude-code-ide-org--ceremony-due-p)
             (claude-code-ide-org-ceremony-finish (and (> held 0) held)))
@@ -18899,9 +18898,60 @@ logging completes normally."
            ((and (not (claude-code-ide-org--ceremony-done-today-p))
                  (claude-code-ide-org--ceremony-headings))
             (claude-code-ide-org-mark-ceremony-done
-             "steps ran at session start; review buffer buried\n"))))))))
+             "steps ran at session start; review buffer buried\n")))
+          ;; Another project's trouble must not break this bury.
+          (condition-case err
+              (claude-code-ide-org--review-stamp-other-projects
+               claude-code-ide-org--report-scope)
+            (error (message "ceremony: other projects' stamps: %s"
+                            (error-message-string err)))))))))
 
 (advice-add 'quit-window :before #'claude-code-ide-org--review-attention-on-quit)
+
+(defun claude-code-ide-org--review-held-count ()
+  "How many of the pass's failed items hold the report scope's stamp.
+Those in the scope's project and not since applied or dismissed, by a
+later apply or a dismissal in this pass (PR #48 review): an apply that
+failed and was left failed means the pass did not finish there
+(TODO.org :ID: 0e2f2e2f)."
+  (length (seq-remove #'claude-code-ide-org--review-item-settled-p
+                      (claude-code-ide-org--items-in-report-scope
+                       claude-code-ide-org--review-failed-items))))
+
+(defun claude-code-ide-org--review-stamp-other-projects (own)
+  "Stamp each other project's ceremony that this bury finished.
+
+OWN is the project root the bury already decided for.  The review
+buffer closes one pass over every project's queue, but its scope is the
+capture target's, so until the PR #48 review nothing ever stamped
+another project, and that project's every session start called its
+ceremony unfinished (TODO.org :ID: 0e2f2e2f).
+
+The not-due branch of the bury, once per project: a project whose
+ceremony is not due -- its steps already ran, at its own session start
+-- that is not stamped today and held no failure in this pass.  A
+project still due is left alone: its steps have not run, and only its
+own session start, which can commit what they change, runs them
+(TODO.org :ID: 70b47b8f)."
+  (let ((own (and own (directory-file-name (file-truename own))))
+        roots)
+    (let ((claude-code-ide-org--report-scope nil))
+      (dolist (m (claude-code-ide-org--ceremony-headings))
+        (let* ((file (and (markerp m) (marker-buffer m)
+                          (buffer-file-name (marker-buffer m))))
+               (root (and file (claude-code-ide-org--project-root
+                                (file-name-directory (file-truename file))))))
+          (when root
+            (cl-pushnew (directory-file-name (file-truename root)) roots
+                        :test #'equal)))))
+    (dolist (root (nreverse roots))
+      (unless (equal root own)
+        (let ((claude-code-ide-org--report-scope (file-name-as-directory root)))
+          (unless (or (claude-code-ide-org--ceremony-due-p)
+                      (claude-code-ide-org--ceremony-done-today-p)
+                      (> (claude-code-ide-org--review-held-count) 0))
+            (claude-code-ide-org-mark-ceremony-done
+             "steps ran at its own session start; review buffer buried elsewhere\n")))))))
 
 (defvar-local claude-code-ide-org--review-pass-open nil
   "Non-nil in the review buffer from `claude-code-ide-org-review' until
@@ -18916,21 +18966,63 @@ it closes (TODO.org :ID: 0e2f2e2f): a pass that left an apply failed did
 not finish, so the next session start should still say so.  Updated by
 `claude-code-ide-org--review-note-failures'.")
 
+(defun claude-code-ide-org--review-item-identity (item)
+  "ITEM's events as (SESSION-ID . KEY) pairs, sorted; nil when none has both.
+What makes two items the same item: `g' and re-entering the review
+rebuild every item as a fresh plist, so object identity does not survive
+them (PR #48 review, TODO.org :ID: 0e2f2e2f)."
+  (sort (delq nil (mapcar (lambda (e)
+                            (let ((sid (plist-get e :session-id))
+                                  (key (plist-get e :key)))
+                              (and sid key (cons sid key))))
+                          (plist-get item :events)))
+        (lambda (a b) (string< (format "%s" a) (format "%s" b)))))
+
+(defun claude-code-ide-org--review-same-item-p (a b)
+  "Non-nil when items A and B are one item: `eq', or the same events."
+  (or (eq a b)
+      (let ((ia (claude-code-ide-org--review-item-identity a)))
+        (and ia (equal ia (claude-code-ide-org--review-item-identity b))))))
+
+(defun claude-code-ide-org--review-item-settled-p (item)
+  "Non-nil when every event of ITEM is now applied or dismissed.
+An item with no keyed events is never settled, so it keeps counting.
+A dismissal is the human deciding the item never applies, which
+finishes it as surely as a landing does (PR #48 review)."
+  (let ((pairs (claude-code-ide-org--review-item-identity item))
+        (tables nil))
+    (and pairs
+         (seq-every-p
+          (lambda (pair)
+            (let ((sid (car pair)))
+              (unless (assoc sid tables)
+                (push (list sid
+                            (claude-code-ide-org--queue-applied sid)
+                            (claude-code-ide-org--queue-dismissed sid))
+                      tables))
+              (let ((row (cdr (assoc sid tables))))
+                (or (gethash (cdr pair) (nth 0 row))
+                    (gethash (cdr pair) (nth 1 row))))))
+          pairs))))
+
 (defun claude-code-ide-org--review-note-failures (result)
   "Fold RESULT, from `--review-apply', into the pass's failed items.
 
 Its `:failed' items join the list and its `:items', which applied, leave
 it, so a failure retried and landed in the same pass holds nothing.
-Compared with `eq': the command keeps unapplied items as the same
-objects between applies, which is what makes a retry recognisable."
-  (let ((landed (plist-get result :items)))
+Compared by `claude-code-ide-org--review-same-item-p', since a refresh
+rebuilds the items between applies."
+  (let ((landed (plist-get result :items))
+        (kept claude-code-ide-org--review-failed-items))
+    (dolist (item (plist-get result :failed))
+      (unless (seq-some (lambda (k) (claude-code-ide-org--review-same-item-p k item))
+                        kept)
+        (setq kept (append kept (list item)))))
     (setq claude-code-ide-org--review-failed-items
-          (seq-remove (lambda (i) (memq i landed))
-                      (append claude-code-ide-org--review-failed-items
-                              (seq-remove
-                               (lambda (i)
-                                 (memq i claude-code-ide-org--review-failed-items))
-                               (plist-get result :failed)))))))
+          (seq-remove (lambda (k)
+                        (seq-some (lambda (l) (claude-code-ide-org--review-same-item-p k l))
+                                  landed))
+                      kept))))
 
 (defvar-local claude-code-ide-org--review-entry nil
   "Where `claude-code-ide-org-review' was entered from, until it is left.
