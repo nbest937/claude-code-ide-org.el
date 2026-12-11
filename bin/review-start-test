@@ -105,12 +105,24 @@ check "ids in a body are not headings" "1" "$(lines s7)"
 rm -rf "$CLAUDE_ORG_QUEUE_DIR"; mkdir -p "$CLAUDE_ORG_QUEUE_DIR"
 { slice "$S1" DOING "$M1"; task "$M1" REVIEW; } > "$CLAUDE_PROJECT_DIR/TODO.org"
 t="2026-11-13T09:00:00-0600"
+{ jq -n -c --arg t "$t" '{ts: $t, kind: "pause", session_id: "s8"}'
+  jq -n -c --arg t "$t" --arg id "$S1" \
+    '{ts: $t, kind: "todo", id: $id, state: "REVIEW", session_id: "s8", eid: "aaaaaaaaaaaaaaaa"}'
+} > "$CLAUDE_ORG_QUEUE_DIR/s8.jsonl"
+jq -n -c --arg t "$t" '{applied: {($t): $t}, dismissed: {}}' > "$CLAUDE_ORG_QUEUE_DIR/s8.applied"
+prompt s9 "/code-review" >/dev/null
+check "a REVIEW sharing its second with an applied event is still pending" "0" "$(lines s9)"
+
+# The same eid line alone in its second, applied by ts: only an image
+# running the old config.el writes that, and it applied this very line
+# (PR #48 review). It is consumed, so the hook queues REVIEW afresh.
+rm -rf "$CLAUDE_ORG_QUEUE_DIR"; mkdir -p "$CLAUDE_ORG_QUEUE_DIR"
 jq -n -c --arg t "$t" --arg id "$S1" \
   '{ts: $t, kind: "todo", id: $id, state: "REVIEW", session_id: "s8", eid: "aaaaaaaaaaaaaaaa"}' \
   > "$CLAUDE_ORG_QUEUE_DIR/s8.jsonl"
 jq -n -c --arg t "$t" '{applied: {($t): $t}, dismissed: {}}' > "$CLAUDE_ORG_QUEUE_DIR/s8.applied"
-prompt s9 "/code-review" >/dev/null
-check "a REVIEW sharing its second with an applied event is still pending" "0" "$(lines s9)"
+prompt s10 "/code-review" >/dev/null
+check "a REVIEW applied by its unique ts is consumed" "1" "$(lines s10)"
 
 echo
 echo "review-start-test: $pass passed, $fail failed"

@@ -10229,6 +10229,17 @@ was applied -- see `claude-code-ide-org--queue-watermark-data'."
      session-id applied
      (claude-code-ide-org--queue-dismissed session-id))))
 
+(defun claude-code-ide-org--queue-ts-counts (lines)
+  "A hash of ts string -> how many of LINES carry it.
+Read raw, as `claude-code-ide-org--queue-events' prefilters: whether an
+eid line's ts key is its own depends on no other line sharing the second
+(PR #48 review, TODO.org :ID: 0a0dee55)."
+  (let ((counts (make-hash-table :test 'equal)))
+    (dolist (line lines counts)
+      (when (string-match "\"ts\":\"\\([^\"]+\\)\"" line)
+        (let ((ts (match-string 1 line)))
+          (puthash ts (1+ (gethash ts counts 0)) counts))))))
+
 (defun claude-code-ide-org--queue-events (&optional session-id include-consumed)
   "Return pending queue events, oldest first.
 With SESSION-ID, read only that session's queue; otherwise read every
@@ -10258,25 +10269,43 @@ it would re-propose work already applied."
 		(dismissed (if include-consumed (make-hash-table :test 'equal)
                              (claude-code-ide-org--queue-dismissed sid))))
             (when (file-readable-p file)
-              (dolist (line (split-string
+              (let* ((lines (split-string
                              (with-temp-buffer
                                (insert-file-contents file)
                                (buffer-string))
                              "\n" t))
-		;; A consumed line is dropped on its raw key before any
-		;; parse: 97% of lines were consumed ones (TODO.org :ID:
-		;; fa617d99).  The key is the eid when the line has one and
-		;; the ts otherwise, the same choice `:key' makes, so "eid"
-		;; is looked for first (TODO.org :ID: 0a0dee55).
-		(let ((event (unless (and (or (string-match "\"eid\":\"\\([^\"]+\\)\"" line)
-                                              (string-match "\"ts\":\"\\([^\"]+\\)\"" line))
-					  (let ((key (match-string 1 line)))
-                                            (or (gethash key applied) (gethash key dismissed))))
-                               (claude-code-ide-org--queue-parse-line line))))
-		  (when (and event
-                             (not (gethash (plist-get event :key) applied))
-                             (not (gethash (plist-get event :key) dismissed)))
-                    (push event events))))))
+                     (seconds (claude-code-ide-org--queue-ts-counts lines))
+                     (done (lambda (key)
+                             (and key (or (gethash key applied)
+                                          (gethash key dismissed)))))
+                     ;; The key is the eid when the line has one and the ts
+                     ;; otherwise, the same choice `:key' makes (TODO.org
+                     ;; :ID: 0a0dee55).  An eid line is also consumed by its
+                     ;; ts when no other line of the session shares that
+                     ;; second (PR #48 review): only an image running the
+                     ;; old config.el records an eid line by ts, and then it
+                     ;; applied that very line.  A shared second stays
+                     ;; ambiguous, and pending.
+                     (consumed (lambda (eid ts)
+                                 (if eid
+                                     (or (funcall done eid)
+                                         (and ts (eql 1 (gethash ts seconds))
+                                              (funcall done ts)))
+                                   (funcall done ts)))))
+                (dolist (line lines)
+                  ;; A consumed line is dropped on its raw keys before any
+                  ;; parse: 97% of lines were consumed ones (TODO.org :ID:
+                  ;; fa617d99).
+                  (let ((event (unless (funcall consumed
+                                                (and (string-match "\"eid\":\"\\([^\"]+\\)\"" line)
+                                                     (match-string 1 line))
+                                                (and (string-match "\"ts\":\"\\([^\"]+\\)\"" line)
+                                                     (match-string 1 line)))
+                                 (claude-code-ide-org--queue-parse-line line))))
+                    (when (and event
+                               (not (funcall consumed (plist-get event :eid)
+                                             (plist-get event :ts-string))))
+                      (push event events)))))))
         (claude-code-ide-org-watermark-unreadable nil)))
     (sort (nreverse events)
           (lambda (a b) (time-less-p (plist-get a :ts) (plist-get b :ts))))))

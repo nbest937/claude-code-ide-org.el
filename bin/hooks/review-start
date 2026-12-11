@@ -105,7 +105,10 @@ queue_dir="${CLAUDE_ORG_QUEUE_DIR:-$HOME/.claude/org-updates}"
 # must not queue it again. Applied events stay in the files, so each
 # session's watermark (event key -> when; the key is the event's eid, or
 # its ts on a line written before eids, TODO.org :ID: 0a0dee55) decides
-# what is still pending.
+# what is still pending. An eid line is also consumed by its ts when no
+# other line of the session shares that second: only an image running
+# the old config.el records it so, having applied that very line (PR #48
+# review). The elisp reader makes the same call.
 # An applied REVIEW needs no check here: the slice is then REVIEW on disk,
 # and only DOING slices reach this point.
 shopt -s nullglob
@@ -114,8 +117,14 @@ for f in "$queue_dir"/*.jsonl; do
   done_ts='[]'
   [ -f "$wm" ] && done_ts="$(jq -c '[(.applied // {} | keys[]), (.dismissed // {} | keys[])]' "$wm" 2>/dev/null || echo '[]')"
   if jq -R -n -e --arg id "$id" --argjson done "$done_ts" \
-       '[inputs | fromjson? | select(.kind == "todo" and .id == $id and .state == "REVIEW")
-         | select((.eid // .ts) as $t | $done | index($t) | not)] | length > 0' < "$f" >/dev/null 2>&1; then
+       '[inputs | fromjson?] as $all
+        | (reduce ($all[] | .ts // empty) as $t ({}; .[$t] += 1)) as $n
+        | [$all[] | select(.kind == "todo" and .id == $id and .state == "REVIEW")
+           | select((((.eid // .ts) as $t | $done | index($t)) != null)
+                    or (.eid != null and .ts != null and $n[.ts] == 1
+                        and ((.ts as $t | $done | index($t)) != null))
+                    | not)]
+        | length > 0' < "$f" >/dev/null 2>&1; then
     exit 0
   fi
 done

@@ -4990,16 +4990,37 @@ nothing is migrated: a legacy ts key in .applied still drops its line."
                            (claude-code-ide-org--queue-events "sess-a"))))))
 
 (ert-deftest claude-code-ide-org-test-queue-eid-line-ignores-matching-legacy-key ()
-  "An eid line is consumed only by its eid, never by a legacy ts key
-that happens to equal its ts -- else an old pass's record would
-consume a new event of the same second."
+  "An eid line is not consumed by a legacy ts key that equals its ts
+while another line of the session shares that second -- else an old
+pass's record of the sibling would consume a new event of the same
+second."
   (claude-code-ide-org-test--with-queue
     (claude-code-ide-org-test--queue-write
      "sess-a"
+     (claude-code-ide-org-test--queue-event "2026-11-13T09:00:00-0600" "resume")
      (claude-code-ide-org-test--queue-event-eid
       "aaaaaaaaaaaaaaaa" "2026-11-13T09:00:00-0600" "pause"))
     (claude-code-ide-org--queue-mark-applied "sess-a" '("2026-11-13T09:00:00-0600"))
     (should (equal '("aaaaaaaaaaaaaaaa") (claude-code-ide-org-test--pending-eids)))))
+
+(ert-deftest claude-code-ide-org-test-queue-eid-line-consumed-by-its-unique-ts ()
+  "An eid line whose second no other line of the session shares is
+consumed by a ts key for that second (PR #48 review, TODO.org :ID:
+0a0dee55).  Only an image running the old config.el writes one: it
+applied this very line, keyed by ts, while the hook already wrote eids.
+Read by eid alone, every such line came back as pending on reload."
+  (claude-code-ide-org-test--with-queue
+    (claude-code-ide-org-test--queue-write
+     "sess-a"
+     (claude-code-ide-org-test--queue-event-eid
+      "aaaaaaaaaaaaaaaa" "2026-11-13T09:00:00-0600" "pause")
+     (claude-code-ide-org-test--queue-event-eid
+      "bbbbbbbbbbbbbbbb" "2026-11-13T09:05:00-0600" "resume"))
+    (claude-code-ide-org--queue-mark-applied "sess-a" '("2026-11-13T09:00:00-0600"))
+    (should (equal '("bbbbbbbbbbbbbbbb") (claude-code-ide-org-test--pending-eids)))
+    ;; And by a dismissal recorded the same way.
+    (claude-code-ide-org--queue-mark-dismissed "sess-a" '("2026-11-13T09:05:00-0600") "old image")
+    (should-not (claude-code-ide-org-test--pending-eids))))
 
 (ert-deftest claude-code-ide-org-test-unreadable-watermark-refuses-withholds-and-reports ()
   "A watermark that exists and does not parse is never read as empty
