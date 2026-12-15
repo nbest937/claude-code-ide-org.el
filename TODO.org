@@ -2562,6 +2562,11 @@ fragment of a line, which is the case the review found. The new test failed
 against the old check before the fix. Case folding was a second instance of the
 same breadth, caught while writing the fix: re-search-forward follows
 case-fold-search, so the check binds it nil. Nothing left unfiled.
+
+The first review's fix traded a substring bug for a size limit: a regexp built
+from user text has a ceiling that string-search does not. Under the old code the
+failure was silent in the file -- apply caught the invalid-regexp and recorded a
+failed item, so nothing landed and the stamp stayed held.
 :END:
 
 --review-apply records the applied set only after settle-slices,
@@ -2583,6 +2588,13 @@ the region, so a new amend that was only part of a longer line was dropped as a
 repeat. Fixed in 90d9e63: a repeat is the whole amend standing on lines of its
 own, compared case-sensitively, with any whitespace run between words matching
 any other.
+
+Second [[https://github.com/nbest937/claude-code-ide-org.el/pull/48][PR #48]] review: the whole-line repeat check built one regexp from every
+word of the amend, and Emacs refuses a pattern past about 1500 words, so a long
+plan amend failed at every apply. It now compares word by word against the
+region's words, with each word's line start and end marked. Fixed in 46c0b2e;
+test apply-long-amend-lands-and-repeats-once.
+
 
 
 * TODO footnote-check blocks every stop when its loop-guard file cannot be written :code:
@@ -2673,6 +2685,14 @@ paths, as good enough for a backstop.
 Review rework, 2026-12-11. Five new refusal cases failed against the old guard
 first. A subshell saves the directory but not the pushd stack, which is accepted
 for a backstop. Nothing left unfiled.
+
+Modelling the directory stack exactly was the wrong goal for a backstop: the
+first round's pushd/popd model drew three new bypasses in the next review.
+Failing closed on what it cannot follow costs an occasional needless block,
+which ALLOW_DISCARD=1 answers. Also learned the hard way: this script is the
+live PreToolUse hook here, so a half-applied edit with a syntax error blocks
+every command containing "git " -- edit a scratch copy, check it with bash -n,
+then install it.
 :END:
 
 hits() prefixes the session's repo-relative directory onto every path, so
@@ -2696,6 +2716,16 @@ resolved home, so a discard in the repository was allowed; a bare pushd went
 home and popd was ignored. Fixed in 2fb7568: options are skipped before the
 operand, cd - returns to the previous directory, and pushd and popd follow a
 stack. A stack rotation (+N) leaves the directory where it was.
+
+Second [[https://github.com/nbest937/claude-code-ide-org.el/pull/48][PR #48]] review: popd -n, popd +N, pushd -n, zsh's cd -N and pushd -N each
+moved the guard somewhere the shell did not go, and a cd inside ( ) leaked its
+cd - directory and stack past the ). Any form the guard cannot follow exactly --
+a stack argument, -n, popd with an argument, an unknown option -- now fails
+closed: for the rest of the line a git command is judged in every directory the
+line has named or been in. A ( saves and ) restores the directory, cd -'s
+directory and the stack together. Fixed in 02b8649; six new cases in
+bin/discard-guard-test, passing under bash 3.2 and 5.
+
 
 
 * TODO org_capture's title goes through capture-template expansion, so a newline splits the heading and %^ opens a prompt :code:bounded:
@@ -3484,6 +3514,10 @@ premise the re-entry change itself broke, since re-entry rebuilds the items.
 Each new test failed against the old code first. Not yet seen live: a
 noodle-salesman session start reading its stamp after a bury here; it shows at
 the next pass that applies its items.
+
+Matching failures by their events made the bury read watermark files it never
+read before, and every new reader of them needs the unreadable case. Anything on
+the bury path runs inside advice where an error costs the whole pass.
 :END:
 The ceremony's done stamp is one file for every project, so one project's bury
 silences every other project's session-start report for the day. It is also
@@ -3512,6 +3546,13 @@ here applied noodle-salesman's 28 waiting items, and the bury wrote
 noodle-salesman's stamp with the "review buffer buried elsewhere" summary.
 Resuming a noodle-salesman session at 15:44 gave no ceremony prompt; its two
 session starts that day before the stamp, at 13:35 and 14:33, both carried one.
+
+Second [[https://github.com/nbest937/claude-code-ide-org.el/pull/48][PR #48]] review: the held count read each failed item's watermarks inside
+the quit-window advice, and an unreadable watermark signalled, aborting q and
+losing the pass's ceremony. An item whose watermark does not parse is now
+unsettled, and the signal does not escape. Fixed in 46c0b2e; test
+review-failure-unreadable-watermark-stays-held.
+
 
 
 
