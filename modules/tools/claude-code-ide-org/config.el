@@ -12895,19 +12895,39 @@ out differently, is a repeat.  TEXT is the amend's final form, escaped,
 linked and filled exactly as it would be inserted.
 
 The cost is accepted (TODO.org :ID: d3468075): two deliberately
-identical amends to one heading land once, with a warning."
-  (let ((words (split-string (or text "") "[ \t\n]+" t))
+identical amends to one heading land once, with a warning.
+
+Compared word by word, never as one regexp: a pattern built from every
+word of the amend overflows Emacs's regexp size limit at about 1500
+words, and the `invalid-regexp' it signals failed a long plan amend at
+every pass (second PR #48 review).  Comparison is case-sensitive."
+  (let ((words (vconcat (split-string (or text "") "[ \t\n]+" t)))
         (region (claude-code-ide-org--edit-region drawer)))
-    (and region
-         words
-         (save-excursion
-           (goto-char (car region))
-           (let ((case-fold-search nil))
-             (re-search-forward
-              (concat "^[ \t]*"
-                      (mapconcat #'regexp-quote words "[ \t\n]+")
-                      "[ \t]*$")
-              (cdr region) t))))))
+    (when (and region (> (length words) 0))
+      ;; Each word of the region, with whether it opens and closes its line.
+      (let ((tokens nil))
+        (dolist (line (split-string (buffer-substring-no-properties
+                                     (car region) (cdr region))
+                                    "\n"))
+          (let ((ws (split-string line "[ \t]+" t))
+                (first t))
+            (while ws
+              (push (list (car ws) first (null (cdr ws))) tokens)
+              (setq first nil ws (cdr ws)))))
+        (let* ((tv (vconcat (nreverse tokens)))
+               (n (length tv)) (m (length words)) (found nil) (i 0))
+          (while (and (not found) (<= (+ i m) n))
+            (when (and (nth 1 (aref tv i))
+                       (nth 2 (aref tv (+ i m -1)))
+                       (let ((j 0))
+                         (while (and (< j m)
+                                     (string= (car (aref tv (+ i j)))
+                                              (aref words j)))
+                           (setq j (1+ j)))
+                         (= j m)))
+              (setq found t))
+            (setq i (1+ i)))
+          found)))))
 
 (defun claude-code-ide-org--review-apply-capture (item)
   "Write ITEM's captured heading.  Nil on success, an error string otherwise.
@@ -19025,22 +19045,30 @@ them (PR #48 review, TODO.org :ID: 0e2f2e2f)."
   "Non-nil when every event of ITEM is now applied or dismissed.
 An item with no keyed events is never settled, so it keeps counting.
 A dismissal is the human deciding the item never applies, which
-finishes it as surely as a landing does (PR #48 review)."
+finishes it as surely as a landing does (PR #48 review).
+
+A watermark that does not parse settles nothing: the item keeps
+counting, as every other reader of an unreadable watermark treats its
+events as unconsumed.  The signal must not escape, because the bury
+calls this from the `quit-window' advice, where an error aborts `q' and
+loses the pass's ceremony (second PR #48 review)."
   (let ((pairs (claude-code-ide-org--review-item-identity item))
         (tables nil))
-    (and pairs
-         (seq-every-p
-          (lambda (pair)
-            (let ((sid (car pair)))
-              (unless (assoc sid tables)
-                (push (list sid
-                            (claude-code-ide-org--queue-applied sid)
-                            (claude-code-ide-org--queue-dismissed sid))
-                      tables))
-              (let ((row (cdr (assoc sid tables))))
-                (or (gethash (cdr pair) (nth 0 row))
-                    (gethash (cdr pair) (nth 1 row))))))
-          pairs))))
+    (condition-case nil
+        (and pairs
+             (seq-every-p
+              (lambda (pair)
+                (let ((sid (car pair)))
+                  (unless (assoc sid tables)
+                    (push (list sid
+                                (claude-code-ide-org--queue-applied sid)
+                                (claude-code-ide-org--queue-dismissed sid))
+                          tables))
+                  (let ((row (cdr (assoc sid tables))))
+                    (or (gethash (cdr pair) (nth 0 row))
+                        (gethash (cdr pair) (nth 1 row))))))
+              pairs))
+      (claude-code-ide-org-watermark-unreadable nil))))
 
 (defun claude-code-ide-org--review-note-failures (result)
   "Fold RESULT, from `--review-apply', into the pass's failed items.

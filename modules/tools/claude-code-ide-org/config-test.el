@@ -3404,6 +3404,35 @@ reviewer, who was asked.")))
       (should (= 1 (cl-count-if (lambda (w) (string-match-p "amend already present" w))
                                 claude-code-ide-org--review-apply-warnings))))))
 
+(ert-deftest claude-code-ide-org-test-apply-long-amend-lands-and-repeats-once ()
+  "An amend of thousands of words lands, and applying it again is a repeat
+(second PR #48 review, TODO.org :ID: d3468075).  The repeat check once
+built one regexp from every word of the amend, and Emacs refuses a
+pattern that large, so a long plan amend failed at every pass."
+  (claude-code-ide-org-test--with-capture-file
+    (should-not (string-prefix-p "Error" (claude-code-ide-org-capture
+                                          "Long amend" nil nil nil "TODO" "Test")))
+    (org-id-update-id-locations (list capture-file))
+    (let ((id (with-temp-buffer
+                (insert-file-contents capture-file)
+                (re-search-forward "^:ID: +\\(\\S-+\\)")
+                (match-string 1)))
+          (text (mapconcat (lambda (i) (format "word%d" i)) (number-sequence 1 3000) " "))
+          (claude-code-ide-org--review-apply-warnings nil))
+      (claude-code-ide-org--at-id
+       id (lambda ()
+            ;; Each from the heading, as the apply pass positions each item.
+            (dotimes (_ 2)
+              (save-excursion
+                (claude-code-ide-org--review-apply-amend
+                 (list :type 'amend :id id :drawer "PLAN" :text text))))
+            (save-buffer)))
+      (let ((disk (claude-code-ide-org-test--disk-contents capture-file)))
+        (should (= 1 (cl-count-if (lambda (l) (string-match-p "\\_<word3000\\_>" l))
+                                  (split-string disk "\n")))))
+      (should (= 1 (cl-count-if (lambda (w) (string-match-p "amend already present" w))
+                                claude-code-ide-org--review-apply-warnings))))))
+
 (ert-deftest claude-code-ide-org-test-capture-refuses-a-leading-todo-keyword ()
   "A title starting with a TODO keyword must be refused, not written.
 
@@ -15360,6 +15389,17 @@ pass finished; it used to hold the stamp anyway."
       (should-not (claude-code-ide-org--review-item-settled-p pending))
       ;; With nothing to look up, it still counts: never settled by default.
       (should-not (claude-code-ide-org--review-item-settled-p unkeyed)))))
+
+(ert-deftest claude-code-ide-org-test-review-failure-unreadable-watermark-stays-held ()
+  "A failed item from a session whose watermark does not parse is not
+settled, and asking does not signal (second PR #48 review, TODO.org :ID:
+0e2f2e2f).  The bury asks from the `quit-window' advice, so the signal
+used to abort `q' and lose the pass's ceremony steps and stamp."
+  (claude-code-ide-org-test--with-queue
+    (with-temp-file (claude-code-ide-org--queue-watermark-file "sess-b")
+      (insert "{\"applied\":{\"torn"))
+    (let ((item (list :id "x" :events (list (list :session-id "sess-b" :key "kb")))))
+      (should-not (claude-code-ide-org--review-item-settled-p item)))))
 
 (ert-deftest claude-code-ide-org-test-session-start-payload-carries-both-reports ()
   "One hook, one payload, either half optional.
