@@ -18,6 +18,7 @@ a message in Emacs. Needs the user: call one org tool from Warp against the live
 server, and record what Warp sends and whether it passes in the defcustom's
 docstring.
 
+
 * TODO The unreadable-watermark warning names every project's sessions, though the reports carrying it are confined to the session's project :code:
 :PROPERTIES:
 :ID:       398f68c9-1a58-4759-81b9-69a3b3adcbc7
@@ -32,6 +33,7 @@ is confined to --report-scope: a corrupt watermark from this repo's session
 shows as UNREADABLE in noodle-salesman's reports. Proposal: when --report-scope
 is bound, keep only the sessions whose queue file names a cwd in scope, through
 --queue-file-cwd-events and --events-in-report-scope as --applied-today-p does.
+
 
 * TODO An archive merge that fails after its append leaves the merged lines unconsumed and a .merging- temp file stranded :code:
 :PROPERTIES:
@@ -49,6 +51,7 @@ merged live event as unapplied. Proposal: write the merged watermark first,
 since it is a superset and harmless alone, then append; or wrap the tail in
 condition-case and rename the temp file back on failure.
 
+
 * TODO The ceremony report's twin candidates ignore the report scope, so another project's session start lists this repo's headings :code:
 :PROPERTIES:
 :ID:       6a187ab1-d509-4f25-9ea9-a839bfff8a90
@@ -65,7 +68,9 @@ condition-case and rename the temp file back on failure.
   lookup's directory, as [[id:2f4c04a1-db56-4427-ae62-591ba52607c6][2f4c04a1]] did for --review-attention-target, with a
   two-project test.
 
-* TODO Acceptance probe for 0e2f2e2f: a CANCELLED that org-depend refuses at apply :blocked:
+
+* CANCELLED Acceptance probe for 0e2f2e2f: a CANCELLED that org-depend refuses at apply
+CLOSED: [2026-12-09 Wed 16:35]
 :PROPERTIES:
 :ID:       213306b3-266b-4ff0-b8a1-e6e79a88126f
 :CREATED:  [2026-12-09 Wed 16:35]
@@ -73,6 +78,12 @@ condition-case and rename the temp file back on failure.
 :BLOCKER:
 :END:
 :LOGBOOK:
+CLOCK: [2026-12-09 Wed 16:17]--[2026-12-09 Wed 16:18] =>  0:01
+- [2026-12-09 Wed 16:17]--[2026-12-09 Wed 16:18] assigned at review
+CLOCK: [2026-12-09 Wed 16:21]--[2026-12-09 Wed 16:23] =>  0:02
+- [2026-12-09 Wed 16:21]--[2026-12-09 Wed 16:23] assigned at review
+- State "CANCELLED"  from "TODO"       [2026-12-09 Wed 16:35] \\
+  probe: org-depend should refuse this
 - Tags ":blocked:"  from ""           [2026-12-09 Wed 16:35] \\
   probe: org-depend should refuse this
 :END:
@@ -81,6 +92,7 @@ A probe for [[id:0e2f2e2f-c231-4f25-92cc-a37b63535efc][0e2f2e2f]]'s live accepta
 org-depend refuses the queued CANCELLED at apply, and the pass's one apply
 failure should hold this project's ceremony stamp at the bury. Once the check is
 read, the blocker is removed so the CANCELLED lands, and the probe is archived.
+
 
 * TODO [0/11] 0.3.1: A span is judged with no evidence for it, and the measurement that would set its defaults is never taken :code:
 :PROPERTIES:
@@ -332,6 +344,10 @@ out of order; a version gives it something to check against.
 :CREATED:  [2026-09-18 Fri 17:18]
 :CATEGORY: Dev
 :END:
+:LOGBOOK:
+CLOCK: [2026-12-09 Wed 15:39]--[2026-12-09 Wed 15:40] =>  0:01
+- [2026-12-09 Wed 15:39]--[2026-12-09 Wed 15:40] record the tag form decision
+:END:
 :PLAN:
 
 :END:
@@ -377,7 +393,6 @@ noodle-salesman. So =claude plugin tag=, which names its tag
 worth calling to compare the manifest against a marketplace entry is for the
 check's design. The version-versus-tag assertion compares =plugin.json= with a
 =v= tag.
-
 
 
 ** TODO Stories are not composed in the classic sense: nothing asks for a user, the value delivered, or acceptance criteria
@@ -807,7 +822,7 @@ written by hand ([[id:6f3a5342-1905-4831-b712-3b6e5e83e0c4][6f3a5342]] is its mi
 unions or refuses, and never shortens the list.
 
 
-* TODO [0/6] 0.0.2: footnote-check blocks about half of all replies, because the end matter must be generated before the reply it annotates exists
+* NEXT [0/6] 0.0.2: footnote-check blocks about half of all replies, because the end matter must be generated before the reply it annotates exists
 :PROPERTIES:
 :ID:       4f49ea34-5b8c-4ad8-8dbb-6f17126c420f
 :CREATED:  [2026-11-05 Thu 15:56]
@@ -816,6 +831,10 @@ unions or refuses, and never shortens the list.
 :COOKIE_DATA: checkbox recursive
 :MEMBERS:  5504b175-6577-4255-9f77-958a482170de 4a583ff2-2f6c-435b-acc2-9c52ad05539f 5ed2cfaa-8c0c-4aaa-bdfa-7762039817cc ea069e92-6051-48a1-b9a5-e3c6f166c89e 8bc0bbcf-12cf-412b-a9f4-e335286dda58 b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461
 :BLOCKER:  5504b175-6577-4255-9f77-958a482170de 4a583ff2-2f6c-435b-acc2-9c52ad05539f 5ed2cfaa-8c0c-4aaa-bdfa-7762039817cc ea069e92-6051-48a1-b9a5-e3c6f166c89e 8bc0bbcf-12cf-412b-a9f4-e335286dda58 b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461
+:END:
+:LOGBOOK:
+- State "NEXT"       from "TODO"       [2026-12-10 Thu 16:17] \\
+  named to follow 3bfa593c, now in review
 :END:
 :PLAN:
 Order: [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]], the hook change; then [[id:4a583ff2-2f6c-435b-acc2-9c52ad05539f][4a583ff2]], [[id:5ed2cfaa-8c0c-4aaa-bdfa-7762039817cc][5ed2cfaa]], [[id:ea069e92-6051-48a1-b9a5-e3c6f166c89e][ea069e92]] and
@@ -999,7 +1018,7 @@ keyword, the reply should say no body was written. That is local, needs nothing
 from upstream, and catches every misnamed synonym, which an alias list cannot.
 
 
-* NEXT Burying the review buffer runs this project's ceremony because another project's is overdue, since the due check ignores the project scope :code:bounded:
+* REVIEW Burying the review buffer runs this project's ceremony because another project's is overdue, since the due check ignores the project scope :code:bounded:
 :PROPERTIES:
 :ID:       70b47b8f-b413-4660-bf32-b0b90db45ff4
 :CREATED:  [2026-10-30 Fri 11:55]
@@ -1016,6 +1035,14 @@ CLOCK: [2026-11-23 Mon 11:01]--[2026-11-23 Mon 11:02] =>  0:01
 - [2026-11-23 Mon 11:01]--[2026-11-23 Mon 11:02] record live reproduction from probe 2
 - State "NEXT"       from "TODO"       [2026-11-24 Tue 09:25] \\
   slice plan: next member after 62bc2f7f
+CLOCK: [2026-12-09 Wed 15:41]--[2026-12-09 Wed 15:48] =>  0:07
+- State "DOING"      from "NEXT"       [2026-12-09 Wed 15:41] \\
+  slice member 11a, implementing scoped bury
+- [2026-12-09 Wed 15:41]--[2026-12-09 Wed 15:48] scope the bury's ceremony reads
+- State "REVIEW"     from "DOING"      [2026-12-09 Wed 15:46] \\
+  fixed in d93ff6d, live acceptance at review
+CLOCK: [2026-12-09 Wed 16:54]--[2026-12-09 Wed 16:57] =>  0:03
+- [2026-12-09 Wed 16:54]--[2026-12-09 Wed 16:57] live acceptance: another project's overdue ceremony
 :END:
 :PLAN:
 Bounded: claude-code-ide-org--review-attention-on-quit and
@@ -1090,7 +1117,6 @@ Resolved in commit [[orgit-rev:./::d93ff6d][d93ff6d]]: both of the bury's ceremo
 capture target's project scope, from one helper that ceremony-finish shares, so
 another project's overdue heading no longer runs this project's steps. Held in
 REVIEW until the slice's PR, and the live acceptance with it.
-
 
 
 * TODO A slice's place in the order is advisory: nothing refuses NEXT or DOING on a slice while the slice before it is still open :code:
@@ -2035,7 +2061,7 @@ claude-code-ide-org-refuse-browser-origins, and the probe finds every live
 companion refusing. On the slice's branch, feature/tracker-record-loss.
 
 
-* DOING [22/38] 0.0.1: The tracker can lose or corrupt its record, or Emacs can stop on a prompt, and nothing says so :code:
+* REVIEW [22/38] 0.0.1: The tracker can lose or corrupt its record, or Emacs can stop on a prompt, and nothing says so :code:
 :PROPERTIES:
 :ID:       3bfa593c-c2da-4e44-b47f-2d5f0750f2aa
 :CREATED:  [2026-10-27 Tue 12:56]
@@ -2059,6 +2085,10 @@ CLOCK: [2026-11-13 Fri 10:19]--[2026-11-13 Fri 10:20] =>  0:01
 - [2026-11-13 Fri 13:35]--[2026-11-13 Fri 13:35] work slice 3bfa593c, next member
 CLOCK: [2026-11-16 Mon 12:10]--[2026-11-16 Mon 12:11] =>  0:01
 - [2026-11-16 Mon 12:10]--[2026-11-16 Mon 12:11] adopt 70b47b8f into the slice
+- State "REVIEW"     from "DOING"      [2026-12-10 Thu 16:17] \\
+  PR #48 marked ready for review
+CLOCK: [2026-12-11 Fri 09:35]--[2026-12-11 Fri 09:36] =>  0:01
+- [2026-12-11 Fri 09:35]--[2026-12-11 Fri 09:36] assigned at review
 :END:
 :PLAN:
 The order, composed at /plan-slice 2026-10-28 from the members' own :PLAN:
@@ -2139,11 +2169,11 @@ Planned:
 - [-] [[id:c0a21a0f-89ed-4b66-b7ed-acbfd5583015][c0a21a0f]] REVIEW Archiving a session already in the archive overwrites it, and restore overwrites a live queue the same way
 - [-] [[id:62bc2f7f-0d55-4049-af00-52a2b333188a][62bc2f7f]] REVIEW Archiving into DONE.org's newest-first datetree creates a duplicate day or month node for any date older than the newest
 - [-] [[id:e9f8b780-c93b-41f9-b146-1c4695283af9][e9f8b780]] REVIEW An unreadable .applied file reads as nothing applied, and the next write replaces it
-- [ ] [[id:b0e46168-2548-49ca-8f5f-5dcc6f3fc524][b0e46168]] TODO discard-guard misses absolute paths, git -C, and a cd before the git command
+- [-] [[id:b0e46168-2548-49ca-8f5f-5dcc6f3fc524][b0e46168]] REVIEW discard-guard misses absolute paths, git -C, and a cd before the git command
 - [-] [[id:254308f7-70a9-4296-9166-fe4138c6382b][254308f7]] REVIEW The ceremony's sort steps reorder and save TODO.org or DONE.org while it holds the human's unsaved edits
-- [ ] [[id:70b47b8f-b413-4660-bf32-b0b90db45ff4][70b47b8f]] NEXT Burying the review buffer runs this project's ceremony because another project's is overdue, since the due check ignores the project scope
-- [ ] [[id:0e2f2e2f-c231-4f25-92cc-a37b63535efc][0e2f2e2f]] TODO Burying the review buffer stamps the ceremony done while apply failures are still pending, though the session-start docstring says it waits for them
-- [ ] [[id:2f4c04a1-db56-4427-ae62-591ba52607c6][2f4c04a1]] TODO --applied-today-p ignores the report scope and parses every .applied file at each SessionStart
+- [-] [[id:70b47b8f-b413-4660-bf32-b0b90db45ff4][70b47b8f]] REVIEW Burying the review buffer runs this project's ceremony because another project's is overdue, since the due check ignores the project scope
+- [-] [[id:0e2f2e2f-c231-4f25-92cc-a37b63535efc][0e2f2e2f]] REVIEW Burying the review buffer stamps the ceremony done while apply failures are still pending, though the session-start docstring says it waits for them
+- [-] [[id:2f4c04a1-db56-4427-ae62-591ba52607c6][2f4c04a1]] REVIEW --applied-today-p ignores the report scope and parses every .applied file at each SessionStart
 - [[id:a3ad9732-681c-4103-a9e2-5f919e60522c][a3ad9732]] TODO org_set_property writes TODO, SCHEDULED and DEADLINE through org-entry-put, which changes the keyword live or opens a prompt
 - [[id:412768a0-3d9b-4cfe-9264-3f214d4baed1][412768a0]] TODO org_capture's title goes through capture-template expansion, so a newline splits the heading and %^ opens a prompt
 - [[id:fd29914e-0d18-4964-a104-37c136b311a6][fd29914e]] TODO org_capture runs in whatever buffer the user has selected, so an Org QL view turns a capture into a prompt nobody at the tool can answer
@@ -2181,6 +2211,7 @@ Incidental:
 - [X] [[id:b4aeb131-5e32-4eb8-81c6-09bdf7759003][b4aeb131]] DONE Amending a commit whose Claude-Session line is glued to the subject adds a second one
 - [X] [[id:6d1a5192-21ad-4316-b0c6-219403459f28][6d1a5192]] DONE prepare-commit-msg rewrites a correct Co-Authored-By trailer to an older model name
 - [[id:f128a8b1-5769-4d48-b947-dfaf9a58fbcd][f128a8b1]] CANCELLED An apply refused by org-depend reports neither the blocker nor the reason, only that the keyword did not change
+- [[id:213306b3-266b-4ff0-b8a1-e6e79a88126f][213306b3]] CANCELLED Acceptance probe for 0e2f2e2f: a CANCELLED that org-depend refuses at apply
 
 
 * TODO claude-org-setup assigns mcp_action and nothing reads it :code:
@@ -2475,6 +2506,12 @@ same hook saying nothing when Emacs is down, and [[id:826d621c-25f5-4f06-9961-4b
 - [2026-11-13 Fri 13:40]--[2026-11-13 Fri 13:40] brainstorm interrupted-apply recording
 - State "REVIEW"     from "DOING"      [2026-11-13 Fri 13:42] \\
   done on the slice branch; DONE at merge
+- State "DOING"      from "REVIEW"     [2026-12-11 Fri 11:31] \\
+  PR #48 review: amend repeat check too broad
+CLOCK: [2026-12-11 Fri 11:31]--[2026-12-11 Fri 11:39] =>  0:08
+- [2026-12-11 Fri 11:31]--[2026-12-11 Fri 11:39] assigned at review
+- State "REVIEW"     from "DOING"      [2026-12-11 Fri 11:41] \\
+  review rework fixed in 90d9e63
 :END:
 :PLAN:
 Bounded: --review-apply and --review-apply-amend in config.el. Each item already
@@ -2548,7 +2585,6 @@ own, compared case-sensitively, with any whitespace run between words matching
 any other.
 
 
-
 * TODO footnote-check blocks every stop when its loop-guard file cannot be written :code:
 :PROPERTIES:
 :ID:       ea069e92-6051-48a1-b9a5-e3c6f166c89e
@@ -2564,7 +2600,7 @@ with a writable one. clock-target-check fixed the same bug with || exit 0 and a
 test for an unwritable directory; copy both.
 
 
-* TODO discard-guard misses absolute paths, git -C, and a cd before the git command :code:bounded:
+* REVIEW discard-guard misses absolute paths, git -C, and a cd before the git command :code:bounded:
 :PROPERTIES:
 :ID:       b0e46168-2548-49ca-8f5f-5dcc6f3fc524
 :CREATED:  [2026-10-27 Tue 12:49]
@@ -2574,6 +2610,16 @@ test for an unwritable directory; copy both.
 - [2026-10-28 Wed 14:17]--[2026-10-28 Wed 14:19] brainstorm discard-guard spellings
 - Tags ":code:bounded:" from ":code:"     [2026-10-28 Wed 14:19] \\
   classified at /plan-slice: one hook and its test
+- State "DOING"      from "TODO"       [2026-12-09 Wed 16:11] \\
+  slice member 12, the last, implementing
+CLOCK: [2026-12-09 Wed 16:12]--[2026-12-09 Wed 16:17] =>  0:05
+- [2026-12-09 Wed 16:12]--[2026-12-09 Wed 16:17] discard-guard per-segment directory
+- State "REVIEW"     from "DOING"      [2026-12-09 Wed 16:17] \\
+  fixed in b602544, last slice member
+- State "DOING"      from "REVIEW"     [2026-12-11 Fri 11:39] \\
+  PR #48 review: cd options, pushd, popd
+- State "REVIEW"     from "DOING"      [2026-12-11 Fri 11:41] \\
+  review rework fixed in 2fb7568
 :END:
 :PLAN:
 Bounded: bin/hooks/discard-guard and bin/discard-guard-test. All three misses
@@ -2650,8 +2696,6 @@ resolved home, so a discard in the repository was allowed; a bare pushd went
 home and popd was ignored. Fixed in 2fb7568: options are skipped before the
 operand, cd - returns to the previous directory, and pushd and popd follow a
 stack. A stack rotation (+N) leaves the directory where it was.
-
-
 
 
 * TODO org_capture's title goes through capture-template expansion, so a newline splits the heading and %^ opens a prompt :code:bounded:
@@ -3031,7 +3075,7 @@ Planned:
 - [ ] [[id:96ad6e95-452d-4be2-9bc7-b2c2efa44988][96ad6e95]] TODO Promotion never removes, and --check never looks, so a dropped rule file would linger in every consumer
 - [ ] [[id:b577497c-f3a8-4754-8914-6c56589a0b52][b577497c]] TODO An install scaffolded before the ceremony template has no :KIND: ceremony heading, so its steps after apply never run and --check does not say so
 - [ ] [[id:9a8013d7-7525-466b-9aaf-10eb647f5e9f][9a8013d7]] TODO lint-org with no arguments lints the plugin checkout, not the consuming repo, and passes
-- [[id:0e2f2e2f-c231-4f25-92cc-a37b63535efc][0e2f2e2f]] TODO Burying the review buffer stamps the ceremony done while apply failures are still pending, though the session-start docstring says it waits for them
+- [[id:0e2f2e2f-c231-4f25-92cc-a37b63535efc][0e2f2e2f]] REVIEW Burying the review buffer stamps the ceremony done while apply failures are still pending, though the session-start docstring says it waits for them
 - [ ] [[id:826d621c-25f5-4f06-9961-4b23f8658880][826d621c]] TODO SessionStart runs the ceremony's write steps inside a 15 s hook, on whatever branch is checked out
 - [[id:a5a05306-9d37-413d-b44f-fa8d5ca058b8][a5a05306]] TODO Releases are planned as versioned slices that close whole user stories
   - [ ] [[id:827e1c42-708e-4f1d-bf25-d8b8b980b7ef][827e1c42]] TODO The plugin has never been tagged or version-bumped, and nothing would notice
@@ -3212,6 +3256,10 @@ CLOCK: [2026-11-13 Fri 13:07]--[2026-11-13 Fri 13:08] =>  0:01
 - [2026-11-13 Fri 13:07]--[2026-11-13 Fri 13:08] event id as the queue's consumption key
 - State "REVIEW"     from "DOING"      [2026-11-13 Fri 13:08] \\
   done on the slice branch; DONE at merge
+- State "DOING"      from "REVIEW"     [2026-12-11 Fri 11:36] \\
+  PR #48 review: eid line consumed by its ts
+- State "REVIEW"     from "DOING"      [2026-12-11 Fri 11:41] \\
+  review rework fixed in bd30c87
 :END:
 :PLAN:
 Architectural: a writer-assigned event id, eid, keys consumption in place of the
@@ -3338,8 +3386,7 @@ ambiguous and pending, as the original decision required. The same rule is in
 bin/hooks/review-start.
 
 
-
-* TODO Burying the review buffer stamps the ceremony done while apply failures are still pending, though the session-start docstring says it waits for them :code:bounded:
+* REVIEW Burying the review buffer stamps the ceremony done while apply failures are still pending, though the session-start docstring says it waits for them :code:bounded:
 :PROPERTIES:
 :ID:       0e2f2e2f-c231-4f25-92cc-a37b63535efc
 :CREATED:  [2026-10-20 Tue 08:36]
@@ -3350,6 +3397,18 @@ CLOCK: [2026-10-20 Tue 08:36]--[2026-10-20 Tue 08:37] =>  0:01
 - [2026-10-20 Tue 08:36]--[2026-10-20 Tue 08:37] file the done-stamp inconsistency
 - Tags ":code:bounded:" from ":code:"     [2026-11-25 Wed 15:02] \\
   classified at brainstorm: the stamp, the bury and the report all exist
+- State "NEXT"       from "TODO"       [2026-12-09 Wed 15:46] \\
+  slice plan 11b, follows 70b47b8f
+- State "DOING"      from "NEXT"       [2026-12-09 Wed 15:59] \\
+  slice member 11b, implementing
+- State "REVIEW"     from "DOING"      [2026-12-09 Wed 16:06] \\
+  fixed in 385f460, live acceptance at review
+CLOCK: [2026-12-09 Wed 16:52]--[2026-12-09 Wed 16:53] =>  0:01
+- [2026-12-09 Wed 16:52]--[2026-12-09 Wed 16:53] record the per-project stamp design
+- State "DOING"      from "REVIEW"     [2026-12-11 Fri 11:33] \\
+  PR #48 review: stale failed items, consumer stamp
+- State "REVIEW"     from "DOING"      [2026-12-11 Fri 11:41] \\
+  review rework fixed in e9790ff
 :END:
 :PLAN:
 Bounded: the ceremony stamp, claude-code-ide-org--review-attention-on-quit,
@@ -3447,8 +3506,6 @@ target's stamp, so another project's session start called its ceremony
 unfinished every day; it now stamps each other project that is not due, not
 stamped today and clean in the pass, and leaves a project still due to its own
 session start.
-
-
 
 
 * TODO A DONE that a :BLOCKER: refuses fails at apply as "did not take effect", and org's own message names the blocker as "" :code:
@@ -3917,7 +3974,7 @@ Open questions:
 - The conventions' "Revising a pre-convention body" section holds today's revision standard under a name that has outlived its backlog. Does this task's outcome rewrite it as a general section?
 
 
-* TODO --applied-today-p ignores the report scope and parses every .applied file at each SessionStart :code:bounded:
+* REVIEW --applied-today-p ignores the report scope and parses every .applied file at each SessionStart :code:bounded:
 :PROPERTIES:
 :ID:       2f4c04a1-db56-4427-ae62-591ba52607c6
 :CREATED:  [2026-10-13 Tue 10:04]
@@ -3933,6 +3990,19 @@ Open questions:
 - Tags ":code:bounded:" from ":code:"     [2026-11-25 Wed 15:03] \\
   classified at brainstorm: one function and its one caller
 - [2026-11-25 Wed 15:34]--[2026-11-25 Wed 15:34] record the scoped watermark design
+- [2026-11-25 Wed 15:36]--[2026-11-25 Wed 15:36] record the scoped watermark design
+CLOCK: [2026-12-09 Wed 15:35]--[2026-12-09 Wed 15:37] =>  0:02
+- [2026-12-09 Wed 15:35]--[2026-12-09 Wed 15:37] record the scoped watermark design
+- State "DOING"      from "TODO"       [2026-12-09 Wed 16:06] \\
+  slice member 11c, implementing
+- State "REVIEW"     from "DOING"      [2026-12-09 Wed 16:11] \\
+  fixed in f157e38, tests only acceptance
+CLOCK: [2026-12-11 Fri 11:39]--[2026-12-11 Fri 11:44] =>  0:05
+- State "DOING"      from "REVIEW"     [2026-12-11 Fri 11:39] \\
+  PR #48 review: dedupe cwds before the scope test
+- [2026-12-11 Fri 11:39]--[2026-12-11 Fri 11:44] dedupe cwds in the scoped applied-today check
+- State "REVIEW"     from "DOING"      [2026-12-11 Fri 11:41] \\
+  review rework fixed in fba9171
 :END:
 :PLAN:
 Bounded: claude-code-ide-org--applied-today-p and its one caller,
@@ -4004,8 +4074,6 @@ slice's PR.
 [[https://github.com/nbest937/claude-code-ide-org.el/pull/48][PR #48]] review: the scoped check resolved one cwd per queue line, thousands in a
 long session, and a path with an escaped quote was cut short. Fixed in fba9171:
 the cwd scan returns each distinct cwd once, each read as the JSON string it is.
-
-
 
 
 * TODO Every id-scoped org_outline scans every heading in every tracked file, and leaks a marker per slice :code:
@@ -13408,12 +13476,12 @@ before the fix and still says.
 
 
 * TODO Archive closed tasks daily
-SCHEDULED: <2026-12-10 Thu 07:00 ++1d>
+SCHEDULED: <2026-12-16 Wed 07:00 ++1d>
 :PROPERTIES:
 :CATEGORY: Meta
 :ID:       cbe282ec-10c3-4aa0-8d3a-f30e17a12fa8
 :CREATED:  [2026-08-21 Fri 15:35]
-:LAST_REPEAT: [2026-12-09 Wed 15:20]
+:LAST_REPEAT: [2026-12-15 Tue 13:35]
 :KIND:     ceremony
 :END:
 :LOGBOOK:
