@@ -32,9 +32,18 @@
 #
 # Each segment is judged in its own directory (TODO.org :ID: b0e46168).
 # It starts at the payload's cwd; a cd, pushd or popd segment moves it
-# (options skipped, cd - and the pushd stack followed), a
-# leading ( saves it and a trailing ) restores it, and each -C composes
-# onto it as git does. The repository, its prefix and its dirty set are
+# (-P, -L, -e, -@ and -- skipped, cd - and the plain pushd stack
+# followed), a leading ( saves it with cd -'s directory and the stack and
+# a trailing ) restores all three, and each -C composes onto it as git
+# does.
+#
+# A form it cannot follow exactly fails closed (second PR #48 review):
+# a stack argument (+N, -N, zsh's cd -N), pushd -n or popd -n, popd with
+# any argument, or an option it does not know. From there to the end of
+# the line, a git command is judged in every directory the line has
+# named or been in, and is refused if any of them would lose a dirty .org
+# file. Modelling the stack in full was tried, and missed three forms in
+# one review; an occasional needless block costs one ALLOW_DISCARD=1. The repository, its prefix and its dirty set are
 # then that directory's, and an absolute path is compared physically
 # against that repository's top. Computing them once from the cwd missed
 # all three of `git -C repo', `cd repo &&' and an absolute path.
@@ -191,12 +200,19 @@ segments() {
       print out }'
 }
 
-hit="" allowed=0 dir="$cwd" olddir="$cwd" saved=() dstack=()
+hit="" allowed=0 dir="$cwd" olddir="$cwd" dstack=() unsure=0 known=("$cwd")
+saved_dir=() saved_old=() saved_stack=()
+# note DIR... -> remember each resolvable DIR as one the line may be in.
+note() { local p r; for p in "$@"; do r="$(resolve "$dir" "$p")" && known+=("$r"); done; }
 # One command line may chain several; judge each segment on its own, in
 # its own directory.
 while IFS= read -r seg; do
   seg="${seg#"${seg%%[![:space:]]*}"}"
-  while [[ "$seg" == "("* ]]; do saved+=("$dir"); seg="${seg#(}"; seg="${seg#"${seg%%[![:space:]]*}"}"; done
+  while [[ "$seg" == "("* ]]; do
+    saved_dir+=("$dir"); saved_old+=("$olddir")
+    saved_stack+=("$(printf '%s\n' "${dstack[@]+"${dstack[@]}"}")")
+    seg="${seg#(}"; seg="${seg#"${seg%%[![:space:]]*}"}"
+  done
   seg="${seg%"${seg##*[![:space:]]}"}"
   closes=0
   while [[ "$seg" == *")" ]]; do closes=$((closes + 1)); seg="${seg%)}"; seg="${seg%"${seg##*[![:space:]]}"}"; done
@@ -209,48 +225,67 @@ while IFS= read -r seg; do
   done
   if (( ${#words[@]} )); then
     case "${words[0]}" in
-      cd|pushd)
-        # Options before the operand (PR #48 review): -P, -L, -e, -@ and a
-        # closing --. Taken for the operand, an option resolved home and
-        # the guard failed open.
-        op_i=1
-        while [[ "${words[op_i]:-}" == -?* ]]; do
-          [[ "${words[op_i]}" == "--" ]] && { op_i=$((op_i + 1)); break; }
+      cd|pushd|popd)
+        # Options before the operand (PR #48 review), and the forms that
+        # fail closed (the second review). Known options are skipped;
+        # anything else that starts with - or + makes the line unsure.
+        op_i=1 odd=0
+        while [[ "${words[op_i]:-}" == [-+]?* ]]; do
+          w="${words[op_i]}"
+          if [[ "$w" == "--" ]]; then op_i=$((op_i + 1)); break
+          elif [[ "${words[0]}" != popd && "$w" == -[PLe@]* && "$w" != *[!-PLe@]* ]]; then :
+          else odd=1
+          fi
           op_i=$((op_i + 1))
         done
         op="${words[op_i]-}" next=""
-        if [[ "${words[0]}" == cd ]]; then
+        if (( odd )) || [[ "${words[0]}" == popd && -n "$op" ]]; then
+          unsure=1
+          [[ -n "$op" ]] && note "$op"
+        elif [[ "${words[0]}" == cd ]]; then
           if [[ -z "$op" ]]; then next="$HOME"
           elif [[ "$op" == "-" ]]; then next="$olddir"
           else next="$(resolve "$dir" "$op")"
+          fi
+        elif [[ "${words[0]}" == popd ]]; then
+          if (( ${#dstack[@]} )); then
+            next="${dstack[${#dstack[@]}-1]}"
+            unset 'dstack[${#dstack[@]}-1]'
           fi
         elif [[ -z "$op" ]]; then
           # A bare pushd swaps with the top of the stack.
           if (( ${#dstack[@]} )); then
             next="${dstack[${#dstack[@]}-1]}"; dstack[${#dstack[@]}-1]="$dir"
           fi
-        elif [[ "$op" != [+-][0-9]* ]]; then
+        else
           next="$(resolve "$dir" "$op")" && dstack+=("$dir")
         fi
-        # A failed cd leaves the directory where it was, as the shell does;
-        # so does a stack rotation (+N), which this does not follow.
-        [[ -n "$next" ]] && { olddir="$dir"; dir="$next"; } ;;
-      popd)
-        if (( ${#dstack[@]} )); then
-          olddir="$dir"; dir="${dstack[${#dstack[@]}-1]}"
-          unset 'dstack[${#dstack[@]}-1]'
-        fi ;;
+        # A failed cd leaves the directory where it was, as the shell does.
+        [[ -n "$next" ]] && { olddir="$dir"; dir="$next"; known+=("$next"); } ;;
       git|*/git)
-        if discards "${words[@]}"; then
-          hit="$seg" hit_dir="$gdir"
-          (( local_allow )) && allowed=1
-          break
-        fi ;;
+        # Unsure, every directory the line could be in; else this one.
+        if (( unsure )); then tries=("$dir" "${known[@]}"); else tries=("$dir"); fi
+        here="$dir"
+        for dir in "${tries[@]}"; do
+          if discards "${words[@]}"; then
+            hit="$seg" hit_dir="$gdir"
+            (( local_allow )) && allowed=1
+            break
+          fi
+        done
+        dir="$here"
+        [[ -n "$hit" ]] && break ;;
     esac
   fi
   while (( closes > 0 )); do
     closes=$((closes - 1))
-    (( ${#saved[@]} )) && { dir="${saved[${#saved[@]}-1]}"; unset 'saved[${#saved[@]}-1]'; }
+    if (( ${#saved_dir[@]} )); then
+      k=$(( ${#saved_dir[@]} - 1 ))
+      dir="${saved_dir[k]}" olddir="${saved_old[k]}" dstack=()
+      # A read loop, not mapfile: bash 3.2 has none.
+      while IFS= read -r line; do [[ -n "$line" ]] && dstack+=("$line"); done <<<"${saved_stack[k]}"
+      unset 'saved_dir[k]' 'saved_old[k]' 'saved_stack[k]'
+    fi
   done
 done < <(segments "$cmd")
 

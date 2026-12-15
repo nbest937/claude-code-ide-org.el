@@ -138,6 +138,16 @@ check "refused: cd - returns to the repo" 2 "$(run e1 "cd $out; cd -; git reset 
 check "refused: popd returns to the repo" 2 "$(run e1 "pushd $out; popd; git reset --hard" "$d")"
 check "refused: a bare pushd swaps back to the repo" 2 "$(run e1 "pushd $out; pushd; git reset --hard" "$d")"
 check "passes: pushd -P out of the repo" 0 "$(run e2 "pushd -P $out && git reset --hard" "$d")"
+# Stack forms the guard cannot follow exactly (second PR #48 review):
+# each moved the guard somewhere the shell did not go. Now any of them
+# makes the rest of the line fail closed -- a git command is judged in
+# every directory the line could be in.
+check "refused: popd -n drops an entry but stays in the repo" 2 "$(run e1 "pushd $out; popd -n; git reset --hard" "$d")"
+check "refused: popd +1 stays in the repo" 2 "$(run e1 "pushd $out; pushd $c; popd +1; git reset --hard" "$d")"
+check "refused: pushd -n moves nothing" 2 "$(run e1 "pushd -n $out; git reset --hard" "$d")"
+check "refused: zsh's cd -0 returns to a stacked repo" 2 "$(run e1 "pushd $d; cd $out; cd -0; git reset --hard" "$out")"
+check "refused: pushd -1 rotates to a stacked repo" 2 "$(run e1 "pushd $d; pushd $out; pushd -1; git reset --hard" "$out")"
+check "refused: a cd inside ( ) leaves cd - alone" 2 "$(run e1 "cd $out; (cd $d); cd -; git reset --hard" "$d")"
 check "passes: (cd repo) does not leak past its )" 0 "$(run e2 "(cd $d) ; git checkout -- x.org" "$c")"
 check "passes: git -C clean-repo reset --hard from a dirty one" 0 "$(run e2 "git -C $c reset --hard" "$d")"
 check "passes: an absolute path in another repo" 0 "$(run e2 "git checkout -- $c/TODO.org" "$d")"
