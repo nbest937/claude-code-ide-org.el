@@ -8,15 +8,25 @@
 :CREATED:  [2026-12-11 Fri 11:40]
 :CATEGORY: Tools
 :END:
+:PLAN:
+Needs the user, with a Warp agent: have it call one read-only org tool
+(org_pending_updates) against the live server. Beforehand, add a temporary
+:before advice at depth -100 on claude-code-ide-mcp-http-server--handle-post
+that logs (ws-headers request)'s :ORIGIN, :HOST and :USER-AGENT to a file; it
+sits outside the refusal, so it records a refused request too. Then remove it,
+and record what Warp sends and whether it passes in the docstring of
+claude-code-ide-org-refuse-browser-origins and of --refuse-origin-on-post.
+:END:
 
 Found by the [[https://github.com/nbest937/claude-code-ide-org.el/pull/48][PR #48]] review of [[id:8c4a3aea-3208-46c8-a491-2ff024fbf822][8c4a3aea]]. The refusal of a browser Origin and a
 non-loopback Host was measured only against Claude Code's requests, but Warp
 reads .warp/.mcp.json and calls the same HTTP server, and a tunnel (an untracked
 .ngrok/ sits in the repo) would send a non-loopback Host. If Warp sends an
 Origin header, every org tool call from it gets a bare 403 and the only trace is
-a message in Emacs. Needs the user: call one org tool from Warp against the live
-server, and record what Warp sends and whether it passes in the defcustom's
-docstring.
+a message in Emacs. Set down 2026-12-15: it needs Warp's own agent, and a Claude
+Code session inside Warp's terminal does not count (its requests carry
+User-Agent claude-code/…, no Origin, Host localhost:45571).
+
 
 
 * TODO The unreadable-watermark warning names every project's sessions, though the reports carrying it are confined to the session's project :code:
