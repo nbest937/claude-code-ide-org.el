@@ -3507,6 +3507,13 @@ unfinished every day; it now stamps each other project that is not due, not
 stamped today and clean in the pass, and leaves a project still due to its own
 session start.
 
+Live acceptance of the other-project stamp, 2026-12-15: the 15:15 apply pass
+here applied noodle-salesman's 28 waiting items, and the bury wrote
+noodle-salesman's stamp with the "review buffer buried elsewhere" summary.
+Resuming a noodle-salesman session at 15:44 gave no ceremony prompt; its two
+session starts that day before the stamp, at 13:35 and 14:33, both carried one.
+
+
 
 * TODO A DONE that a :BLOCKER: refuses fails at apply as "did not take effect", and org's own message names the blocker as "" :code:
 :PROPERTIES:
