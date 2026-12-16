@@ -919,11 +919,64 @@ after it are made moot by it, not fixed: each closes CANCELLED, naming [[id:5504
 once it lands. [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]] comes last because it reuses the hook's resolver.
 
 
-* TODO footnote-check shows the end matter it computes as a systemMessage, instead of blocking the stop for the session to write it :code:
+* TODO footnote-check shows the end matter it computes as a systemMessage, instead of blocking the stop for the session to write it :code:arch:
 :PROPERTIES:
 :ID:       5504b175-6577-4255-9f77-958a482170de
 :CREATED:  [2026-11-05 Thu 15:56]
 :CATEGORY: Dev
+:END:
+:LOGBOOK:
+- Tags ":code:arch:" from ":code:"     [2026-12-15 Tue 18:56] \\
+  retires org_footnotes and rewrites the shipped citation rules
+:END:
+:PLAN:
+Architectural (the user, 2026-12-15). The reply carries no end matter at all;
+the Stop hook shows it, and [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]]'s /footnotes re-shows it on request (the
+user chose this over best-effort end matter with the hook filling gaps,
+2026-12-15).
+
+**Settled by probe, 2026-12-15.** A Stop hook's systemMessage renders below the
+reply, in the plain terminal and in claude-code-ide's vterm, prefixed by the
+harness's own "Stop says:". Lines, backticks and column padding survive. A
+leading newline puts the first line on its own row, aligned with the rest. The
+throwaway probe lived in settings.local.json and was removed.
+
+**The hook.** bin/hooks/footnote-check stays a Stop hook and a thin stub over
+ elisp, and never exits 2 again.
+- Scope is unchanged: every reader-visible block of the reply (transcript plus last_assistant_message), fences ignored, ids resolved against the project's TODO.org and DONE.org only. An id on a line beside its exact title is skipped. The end-matter-after-a-separator exemption goes, since replies carry none.
+- Output: canonical lines from claude-code-ide-org--footnote-lines, the starring path, so a queued keyword shows as REVIEW* -- not --footnote-owed, which never starred. Printed as JSON with systemMessage set to a newline followed by the lines, exit 0. Nothing cited prints nothing, not an empty object.
+- Measured 2026-12-15: --footnote-lines took 0.45 to 1.1 s for nine ids against a 551-file queue directory, inside the 3 s watchdog with room for the transcript read the hook already does.
+- Emacs unreachable or slower than 3 s: one line, "footnotes: Emacs did not answer; /footnotes re-shows them", replacing today's silent exit, so a missing end matter is never read as a reply that cites nothing (the user, 2026-12-15).
+- Deleted from the stub: the per-turn sentinel, the identical-demand check, the three-block bound, the miss footnote count and the covered-ids file. Each existed only because the hook blocked; the miss kind stops existing.
+- Elisp: claude-code-ide-org-write-footnote-check rewritten to write the lines. --footnote-owed, the end-matter half of --footnote-split, and the covered-file argument are deleted. --footnote-segment, --footnote-candidates and --footnote-resolve stay; [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]] reuses them.
+
+**The rules.** skills/org/references/org-footnote-citations.md, the source of
+the promoted copy, is rewritten short: cite tracked work by id in prose and
+write no end matter, because the Stop hook shows each cited id's keyword and
+exact title, starred when queued, and /footnotes re-shows them. Kept: an id
+beside its exact title on one line is fine; a commit SHA is spelled as "commit"
+plus the SHA; an id written into a file (a link, a :BLOCKER:, a commit message)
+takes the full looked-up value. The canonical line format moves into the hook's
+docstring. "How to apply", the separator rules and "Three things about its
+reading" go. bin/claude-org-setup is run to regenerate .claude/rules/.
+
+**Retired outright** (the user, 2026-12-15, over a stub that answers "retired"):
+bin/hooks/footnotes-inject and bin/footnotes-inject-test; the org_footnotes
+registration and claude-code-ide-org-footnotes, -write-footnote-lines and
+-write-footnotes-hook-output with their ERT tests; the PreToolUse wiring in
+.claude/settings.json and hooks/hooks.json; the org_footnotes line in the
+README's allowlist example; session-resume's cleanup of the .footnote-blocked
+and .footnoted files. A consumer who updates the plugin without re-running setup
+keeps old rules naming the tool and sees a visible "no such tool" failure, which
+the re-run fixes. Leftover sentinel files are inert; no migration.
+.githooks/prepare-commit-msg is about commit messages, not replies, and stays.
+
+**Testing.**
+- bin/footnote-check-test rewritten, isolating both the queue directory and CLAUDE_CODE_SESSION_ID from its first case: every case exits 0 and writes no sentinel and no miss line; a cited id gives a systemMessage beginning with a newline and carrying the canonical line; a queued todo event in a scratch queue directory gives a starred keyword; an id beside its exact title gives nothing; an id inside a fence gives nothing; a reply citing nothing prints nothing; a fake emacsclient on PATH that hangs finishes in about 3 s and prints the notice.
+- ERT in config-test.el for the rewritten writer: output format, starring, the same-line exemption. Tests of the deleted functions go with them.
+- Discrimination proved by copying the new stub and elisp aside and restoring HEAD's in place; never a stash.
+- bin/test-all before the close.
+- Live, by hand: reload config.el per org-dev and check the last thing it defines; in a fresh session one reply citing a heading with a queued keyword shows the starred line below it in the terminal and in vterm, and one reply citing nothing shows no message.
 :END:
 
 The hook already resolves every cited id to its keyword and exact title. Return
