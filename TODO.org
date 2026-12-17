@@ -890,7 +890,14 @@ unions or refuses, and never shortens the list.
 :PLAN:
 Order: [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]], the hook change; then [[id:4a583ff2-2f6c-435b-acc2-9c52ad05539f][4a583ff2]], [[id:5ed2cfaa-8c0c-4aaa-bdfa-7762039817cc][5ed2cfaa]], [[id:ea069e92-6051-48a1-b9a5-e3c6f166c89e][ea069e92]] and
 [[id:8bc0bbcf-12cf-412b-a9f4-e335286dda58][8bc0bbcf]], each closed CANCELLED as made moot by it; then [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]], which reuses
-the hook's resolver. Not yet planned with /plan-slice.
+the hook's resolver. Planned with /plan-slice 2026-12-17; one line each:
+
+- [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] first: the work. The hook shows the end matter as a Stop systemMessage and never blocks; org_footnotes and footnotes-inject are deleted and the citation rules rewritten, all in one change so no state exists where replies owe end matter nothing checks.
+- [[id:4a583ff2-2f6c-435b-acc2-9c52ad05539f][4a583ff2]] next: CANCELLED once [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] lands, since the hook writes every title and none is left to verify.
+- [[id:5ed2cfaa-8c0c-4aaa-bdfa-7762039817cc][5ed2cfaa]] next: CANCELLED, since with org_footnotes gone no ordering is left to decide.
+- [[id:ea069e92-6051-48a1-b9a5-e3c6f166c89e][ea069e92]] next: CANCELLED, since the loop guard it repairs is deleted.
+- [[id:8bc0bbcf-12cf-412b-a9f4-e335286dda58][8bc0bbcf]] next: CANCELLED, since footnotes-inject is deleted.
+- [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]] last: it reuses the resolver [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] keeps and re-shows the systemMessage [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] introduces, so it cannot be tested before it.
 
 Followed by [[id:f436a3b8-58ba-45a7-9f84-b8dee0934ca7][f436a3b8]] (the user, 2026-11-05): the slice of tool calls that tell
 their caller the opposite of what happened, which finishes org_edit for every
@@ -979,20 +986,41 @@ the re-run fixes. Leftover sentinel files are inert; no migration.
 - Live, by hand: reload config.el per org-dev and check the last thing it defines; in a fresh session one reply citing a heading with a queued keyword shows the starred line below it in the terminal and in vterm, and one reply citing nothing shows no message.
 :END:
 
-The hook already resolves every cited id to its keyword and exact title. Return
-those lines as a Stop-hook systemMessage, which the user sees and the session
-does not, and never exit 2. The session then owes no end matter, org_footnotes
-and its inject hook retire, and the citation rules change from "the reply
-carries end matter" to "the hook delivers it". Unverified: that a Stop
-systemMessage renders below the reply in the terminal and in claude-code-ide's
-vterm.
+The Stop hook shows the end matter it already resolves, keyword starred when
+queued, as a systemMessage below the reply, and never blocks. Replies carry no
+end matter; org_footnotes and its inject hook are deleted, and the citation
+rules shrink to "cite by id, the hook shows the titles". Emacs not answering
+within 3 s prints a one-line notice instead of silence. That a Stop
+systemMessage renders legibly below the reply, in the terminal and in vterm, was
+verified by probe 2026-12-15.
 
-
-* TODO A /footnotes command prints the end matter for the previous reply, or an earlier one, on request :code:
+* TODO A /footnotes command prints the end matter for the previous reply, or an earlier one, on request :code:bounded:
 :PROPERTIES:
 :ID:       b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461
 :CREATED:  [2026-11-05 Thu 15:56]
 :CATEGORY: Dev
+:END:
+:LOGBOOK:
+- Tags ":code:bounded:" from ":code:"     [2026-12-17 Thu 13:09] \\
+  reuses the footnote resolver; new command, no interface changed
+:END:
+:PLAN:
+Bounded (the user, 2026-12-17). /footnotes re-shows the previous reply's end
+matter, /footnotes N the Nth reply back (the user chose this over a session-wide
+"all" form and over previous-reply-only, 2026-12-17). Lands after [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]],
+whose Stop systemMessage it re-shows.
+
+- commands/footnotes.md, linked into .claude/commands/ like the slice commands, takes an optional N (default 1). A !-preprocessed step runs bin/footnotes with the arguments; the prompt tells the model to print the output verbatim inside one fenced block and nothing else. The fence keeps the Stop hook from showing the lines again (it ignores fenced ids) and makes them copyable.
+- bin/footnotes: a POSIX sh stub that only moves bytes, with footnote-check's 3 s watchdog. It reads CLAUDE_CODE_SESSION_ID, calls the elisp writer, and prints the result, or "Emacs did not answer".
+- Elisp claude-code-ide-org-write-footnotes-for-reply: --transcript-file finds the transcript; it takes the Nth completed turn before the current /footnotes turn, whole, so a reply split by a blocked stop is the one reply the user saw; its reader-visible blocks go through --footnote-lines, so keywords are starred. A turn citing nothing tracked says so; an out-of-range N says how many replies exist.
+- Settled at work time by trying: whether the ! step's environment carries CLAUDE_CODE_SESSION_ID (fallback: pass the session id into the command file), and how the command finds bin/footnotes both under the plugin and through this repo's symlink.
+- Fallback if this approach proves unsatisfactory (the user, 2026-12-17): a UserPromptSubmit hook intercepting /footnotes, blocking the prompt and showing the lines as a systemMessage, which spends no model turn. Unverified whether that hook sees the raw /footnotes before expansion, and a blocked prompt leaves nothing in the conversation to copy.
+
+**Testing.** ERT against a fixture transcript: turn selection, N greater than 1,
+ N out of range, a reply citing nothing, starring, a blocked-stop reply counted
+ as one. A shell test of the stub with a fake emacsclient, answering and
+ hanging. Live, by hand: /footnotes and /footnotes 2 in a session, compared with
+ what the Stop hook showed for those replies.
 :END:
 
 Reads the last assistant reply from the transcript, resolves its ids with the
@@ -1996,6 +2024,12 @@ archives confirmed it, one within a month and one in an older month.
 :CREATED:  [2026-10-27 Tue 13:23]
 :CATEGORY: Dev
 :END:
+:PLAN:
+Closes CANCELLED once [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] lands, naming it: bin/hooks/footnotes-inject is
+deleted with org_footnotes, so its sed parsing goes with it (/plan-slice,
+2026-12-15). If [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]]'s shell step reads hook or transcript JSON, it uses jq,
+as the sibling hooks do.
+:END:
 
 Its field() helper extracts tool_use_id and transcript_path with a sed pattern
 that stops at the first double quote and takes the last match on the line, so an
@@ -2747,6 +2781,11 @@ test apply-long-amend-lands-and-repeats-once.
 :ID:       ea069e92-6051-48a1-b9a5-e3c6f166c89e
 :CREATED:  [2026-10-27 Tue 12:49]
 :CATEGORY: Dev
+:END:
+:PLAN:
+Closes CANCELLED once [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] lands, naming it: the hook never blocks, so the
+sentinel, the identical-demand check and the three-block bound are deleted
+rather than repaired (/plan-slice, 2026-12-15).
 :END:
 
 The demand is appended to the per-turn sentinel with its error ignored, and exit
@@ -6276,6 +6315,11 @@ that apply displaces.
 :CREATED:  [2026-09-28 Mon 07:43]
 :CATEGORY: Skill
 :END:
+:PLAN:
+Closes CANCELLED once [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] lands, naming it: org_footnotes is deleted, so
+the only ordering left is the existing rule that org_clock_out is the turn's
+last call, and nothing needs deciding (/plan-slice, 2026-12-15).
+:END:
 
 Proposed on 2026-09-27 and never decided or written into a reference. The order
 is: =org_clock_out=, then =org_footnotes=, then the reply. =org_clock_out= has
@@ -6671,6 +6715,10 @@ user's scheduling call.
 :CATEGORY: Skill
 :END:
 :PLAN:
+Closes CANCELLED once [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] lands, naming it: the session no longer writes
+titles, the hook generates every one from the heading, so there is no written
+title left to verify (/plan-slice, 2026-12-15). The keyword question goes with
+it, since the hook's lines come from the starring path.
 
 :END:
 The citation rules require each end-matter line to carry the heading's *exact,
