@@ -209,7 +209,6 @@ safe to grant.
       "mcp__emacs-tools__org_query",
       "mcp__emacs-tools__org_pending_updates",
       "mcp__emacs-tools__org_history",
-      "mcp__emacs-tools__org_footnotes",
       "mcp__emacs-tools__org_set_todo",
       "mcp__emacs-tools__org_clock_in",
       "mcp__emacs-tools__org_clock_out",

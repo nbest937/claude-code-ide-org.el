@@ -15290,16 +15290,23 @@ to a column, then the exact title with any cookie."
           (insert (format "[fn:%s] [[id:%s][%s]]  %-9s %s\n"
                           id8 full id8 keyword title)))))))
 
-;;; Footnote check (the Stop hook's scanner) --------------------------------
+;;; Footnote check (the Stop hook's end matter) ------------------------------
 ;;
 ;; `bin/hooks/footnote-check' is a stub over this (TODO.org :ID:
-;; c247d8f3).  The hook used to read only `last_assistant_message', the
-;; turn's final text block, so an id cited in a block written before a
-;; tool call was never checked: 107 of 1,576 Stop segments measured on
-;; 2026-09-24.  Now the final block still comes from the payload -- the
-;; transcript may not hold it yet when Stop fires -- and the blocks before
-;; it come from the transcript, through the same reader the render uses.
-;; End matter is read from the final block only, as before.
+;; c247d8f3).  Since TODO.org :ID: 5504b175 it shows the end matter
+;; instead of demanding it: replies carry none, and the hook prints each
+;; cited id's keyword and exact title as a Stop systemMessage beneath the
+;; reply.  It blocked before, and about half of all replies were blocked,
+;; because a session had to generate its end matter before the reply it
+;; annotated existed (TODO.org :ID: 4f49ea34).
+;;
+;; The segment is every reader-visible block of the reply.  The hook once
+;; read only `last_assistant_message', the turn's final text block, so an
+;; id cited in a block before a tool call went unseen: 107 of 1,576 Stop
+;; segments measured on 2026-09-24.  The final block still comes from the
+;; payload -- the transcript may not hold it yet when Stop fires -- and
+;; the blocks before it from the transcript, through the same reader the
+;; render uses.
 
 (defun claude-code-ide-org--transcript-last-turn (file)
   "Return the last turn plist of transcript FILE, or nil.
@@ -15353,8 +15360,8 @@ transcription, not citation."
   "Return TEXT's lines outside fenced code blocks.
 An id inside ``` or ~~~ is a transcript -- tool output, a rendered
 checklist -- not a citation.  An unclosed fence swallows the rest, which
-under-reports rather than demanding footnotes for what the reader is
-looking at anyway.  The reasons are recorded at length in
+under-reports rather than footnoting what the reader is looking at
+anyway.  The reasons are recorded at length in
 `bin/hooks/footnote-check''s history (TODO.org :ID: 762b7836)."
   (let (fence lines)
     (dolist (line (split-string text "\n"))
@@ -15362,18 +15369,6 @@ looking at anyway.  The reasons are recorded at length in
           (setq fence (not fence))
         (unless fence (push line lines))))
     (nreverse lines)))
-
-(defun claude-code-ide-org--footnote-split (message)
-  "Split MESSAGE at its last line that is exactly `---'.
-Return (BODY . FOOT): BODY the lines before it, fences stripped, and
-FOOT the text after it.  A message with no such line has no end matter,
-and all of it is body."
-  (let* ((lines (split-string message "\n"))
-         (sep (seq-position (reverse lines) "---"))
-         (n (if sep (- (length lines) sep 1) (length lines))))
-    (cons (claude-code-ide-org--footnote-prose-lines
-           (string-join (seq-take lines n) "\n"))
-          (string-join (nthcdr (1+ n) lines) "\n"))))
 
 (defun claude-code-ide-org--footnote-candidates (lines)
   "Return the distinct 8-hex word tokens in LINES, sorted.
@@ -15429,183 +15424,88 @@ visit and so no prompt that could hang an `emacsclient' call."
                          (setq done t))))))))))))
     found))
 
-(defun claude-code-ide-org--footnote-owed (message transcript files &optional covered)
-  "Return the ids MESSAGE's segment cites and owes, as (ID KEYWORD TITLE).
-TRANSCRIPT is the session's transcript path, which supplies the blocks
-written before MESSAGE; FILES are the project's org files.  An id is
-owed when it resolves to a heading in FILES, is absent from MESSAGE's
-end matter, and appears on no prose line beside its exact title -- a
-line pairing the two has already met the convention (TODO.org :ID:
-2a6a1355).  Sorted by id, the order the end matter takes."
-  (pcase-let* ((`(,body . ,foot) (claude-code-ide-org--footnote-split message))
-               (lines (append (mapcan #'claude-code-ide-org--footnote-prose-lines
-                                      (claude-code-ide-org--footnote-segment
-                                       transcript message))
-                              body))
-               (ids (claude-code-ide-org--footnote-candidates lines))
-               (resolved (and ids (claude-code-ide-org--footnote-resolve ids files)))
-               (owed nil))
-    (dolist (id ids)
-      (when-let* ((entry (gethash id resolved)))
-        (let ((title (nth 1 entry)))
-          (unless (or (string-search id foot)
-                      ;; Already delivered by an `org_footnotes' call this
-                      ;; turn (TODO.org :ID: 30d05c93).
-                      (member id covered)
-                      (seq-some (lambda (line)
-                                  (and (string-search id line)
-                                       (string-search title line)))
-                                lines))
-            (push (cons id entry) owed)))))
-    (nreverse owed)))
+(defun claude-code-ide-org--footnote-lines (blocks files)
+  "Canonical end-matter lines for the tracked ids BLOCKS cite.
 
-(defun claude-code-ide-org-write-footnote-check (payload-file out-file project &optional covered-file)
-  "Write the footnote check's verdict on the Stop payload in PAYLOAD-FILE.
+BLOCKS are reader-visible text; lines inside a fence are dropped before
+scanning.  Each 8-hex token is resolved against FILES, the project's org
+files, and one that resolves nowhere is left out -- it is not a
+citation.  So is one that some prose line already pairs with its exact
+title: that line has told the reader what the id is (TODO.org :ID:
+2a6a1355).  Each line is the backticked id, the keyword padded to a
+column and the exact title, sorted by id; a keyword whose change is
+queued and not yet applied shows as the queued one with a trailing star
+\(TODO.org :ID: 30d05c93).  The queue is read once for every id, since
+the read costs about a second."
+  (let* ((lines (mapcan #'claude-code-ide-org--footnote-prose-lines blocks))
+         (cands (claude-code-ide-org--footnote-candidates lines))
+         (resolved (and cands (claude-code-ide-org--footnote-resolve cands files)))
+         (events (and resolved (> (hash-table-count resolved) 0)
+                      (or (ignore-errors (claude-code-ide-org--queue-events))
+                          'none)))
+         (out nil))
+    (dolist (id cands)
+      (when-let* ((entry (gethash id resolved)))
+        (let* ((disk (nth 0 entry))
+               (title (nth 1 entry))
+               (full (nth 2 entry)))
+          (unless (seq-some (lambda (line)
+                              (and (string-search id line)
+                                   (string-search title line)))
+                            lines)
+            (let* ((queued (and full (ignore-errors
+                                       (claude-code-ide-org--effective-todo-state
+                                        full disk events))))
+                   (kw (if (and queued (not (equal queued disk)))
+                           (concat queued "*")
+                         disk)))
+              (push (format "`%s`  %-9s %s" id kw title) out))))))
+    (nreverse out)))
+
+(defun claude-code-ide-org-write-footnote-check (payload-file out-file project)
+  "Write the footnote check's output for the Stop payload in PAYLOAD-FILE.
+
 Called by `bin/hooks/footnote-check' through `emacsclient -e', which
 passes PROJECT, the project root, as an argument: `getenv' here would
-read the server's environment, not the hook's.  OUT-FILE gets `ok' on
-its first line when nothing is owed, or `owed ID...' followed by one
-end-matter line per id, flush left, in canonical form.  The first line
-is always written, so an empty OUT-FILE means the call never ran --
-which the stub treats as an outage, where no footnote is owed."
+read the server's environment, not the hook's.  The segment is the
+reply's reader-visible blocks, read from the payload's transcript, plus
+its `last_assistant_message'; its ids resolve against PROJECT's TODO.org
+and DONE.org only.
+
+OUT-FILE's first line is `none' when the reply cites no tracked id, or
+`show' followed by the hook's whole stdout: a JSON object whose
+`systemMessage' is a newline and then the lines of
+`claude-code-ide-org--footnote-lines'.  The harness shows it below the
+reply after \"Stop says:\", and the newline puts the first line on a row
+of its own, aligned with the rest (probed 2026-12-15).  The first line is
+always written, so an empty OUT-FILE means the call never ran, which
+the stub reports as Emacs not answering (TODO.org :ID: 5504b175)."
   (let* ((payload (json-parse-string
                    (with-temp-buffer
                      (insert-file-contents payload-file)
                      (buffer-string))
                    :object-type 'alist :null-object nil :false-object nil))
          (message (alist-get 'last_assistant_message payload))
+         (message (if (stringp message) message ""))
          (transcript (alist-get 'transcript_path payload))
          (files (and (stringp project) (not (string-empty-p project))
                      (seq-filter #'file-readable-p
                                  (list (expand-file-name "TODO.org" project)
                                        (expand-file-name "DONE.org" project)))))
-         (covered (and (stringp covered-file) (file-readable-p covered-file)
-                       (split-string (with-temp-buffer (insert-file-contents covered-file)
-                                                       (buffer-string))
-                                     "[ \t\n]+" t)))
-         (owed (and (stringp message) (not (string-empty-p message)) files
-                    (claude-code-ide-org--footnote-owed message transcript files covered))))
+         (lines (and files
+                     (claude-code-ide-org--footnote-lines
+                      (append (claude-code-ide-org--footnote-segment
+                               (and (stringp transcript) transcript) message)
+                              (list message))
+                      files)))
+         (coding-system-for-write 'utf-8-unix))
     (with-temp-file out-file
-      (if (null owed)
-          (insert "ok\n")
-        (insert "owed " (mapconcat #'car owed " ") "\n")
-        (dolist (entry owed)
-          (insert (format "`%s`  %-9s %s\n"
-                          (nth 0 entry) (nth 1 entry) (nth 2 entry))))))))
-
-(defun claude-code-ide-org--footnote-lines (blocks ids files)
-  "Canonical end matter for the ids BLOCKS cite and the ids IDS name.
-
-BLOCKS are reader-visible text, fences stripped before scanning, and IDS
-a list of ids or 8-character prefixes the caller says its reply will
-cite.  Each resolves against FILES, the project's org files, and one
-that does not is left out.  Sorted by id; a keyword whose change is
-queued and not yet applied is shown as the queued one with a trailing
-star, as the citation rules ask (TODO.org :ID: 30d05c93).  Returns
-\(ID8S . LINES)."
-  (let* ((ids8 (mapcar (lambda (i) (downcase (substring i 0 (min 8 (length i))))) ids))
-         (cands (claude-code-ide-org--footnote-candidates
-                 (append (mapcan #'claude-code-ide-org--footnote-prose-lines blocks)
-                         (list (string-join ids8 " ")))))
-         (resolved (and cands (claude-code-ide-org--footnote-resolve cands files)))
-         ;; Read once for every id: about a second each time (30d05c93).
-         (events (and resolved (> (hash-table-count resolved) 0)
-                      (or (ignore-errors (claude-code-ide-org--queue-events))
-                          'none)))
-         (covered nil) (lines nil))
-    (dolist (id cands)
-      (when-let* ((entry (gethash id resolved)))
-        (let* ((disk (nth 0 entry))
-               (full (nth 2 entry))
-               (queued (and full (ignore-errors
-                                   (claude-code-ide-org--effective-todo-state full disk events))))
-               (kw (if (and queued (not (equal queued disk))) (concat queued "*") disk)))
-          (push id covered)
-          (push (format "`%s`  %-9s %s" id kw (nth 1 entry)) lines))))
-    (cons (nreverse covered) (nreverse lines))))
-
-(defun claude-code-ide-org-write-footnote-lines (payload-file out-file project)
-  "Write the end matter for the `org_footnotes' call in PAYLOAD-FILE.
-
-Called by `bin/hooks/footnotes-inject' on PreToolUse.  The ids come from
-the reader-visible blocks written before this call in the current reply
--- read from the transcript -- and from the call's own `ids' argument,
-the ids the reply will cite.  OUT-FILE gets `ids ID8...' on its first
-line, then one canonical line each; an empty file means the call never
-ran, and the hook then injects nothing (TODO.org :ID: 30d05c93)."
-  (let* ((payload (json-parse-string
-                   (with-temp-buffer (insert-file-contents payload-file) (buffer-string))
-                   :object-type 'alist :null-object nil :false-object nil))
-         (transcript (alist-get 'transcript_path payload))
-         (raw (alist-get 'ids (alist-get 'tool_input payload)))
-         (ids (and (stringp raw) (split-string raw "[ \t,]+" t)))
-         (files (and (stringp project) (not (string-empty-p project))
-                     (seq-filter #'file-readable-p
-                                 (list (expand-file-name "TODO.org" project)
-                                       (expand-file-name "DONE.org" project)))))
-         (result (claude-code-ide-org--footnote-lines
-                  (and transcript (claude-code-ide-org--footnote-segment transcript ""))
-                  ids files)))
-    (with-temp-file out-file
-      (insert "ids " (string-join (car result) " ") "\n")
-      (dolist (l (cdr result)) (insert l "\n")))))
-
-(defun claude-code-ide-org-write-footnotes-hook-output (payload-file out-file project queue-dir)
-  "Write `bin/hooks/footnotes-inject's whole stdout to OUT-FILE.
-
-The PreToolUse payload is PAYLOAD-FILE; PROJECT is the directory whose
-TODO.org and DONE.org resolve ids; QUEUE-DIR is where the covered ids go,
-as <session_id>.footnoted, which footnote-check counts as discharged.
-OUT-FILE gets the hook's JSON -- the call's own input plus `lines' --
-or stays empty when there is nothing to inject, and the stub prints it
-verbatim.  The logic lives here and the stub only moves bytes, as the
-scripting conventions ask of a script that needs the running Emacs
-\(TODO.org :ID: a749b95c, PR #31 review; it began as bash shaping JSON
-with jq)."
-  (let* ((payload (json-parse-string
-                   (with-temp-buffer (insert-file-contents payload-file) (buffer-string))
-                   :object-type 'alist :null-object nil :false-object nil))
-         (sid (alist-get 'session_id payload))
-         (lines-file (make-temp-file "cci-footnote-lines")))
-    (unwind-protect
-        (when (and (stringp sid)
-                   (string-match-p "\\`[A-Za-z0-9._-]+\\'" sid)
-                   (not (member sid '("." ".."))))
-          (claude-code-ide-org-write-footnote-lines payload-file lines-file project)
-          (let* ((out (with-temp-buffer (insert-file-contents lines-file)
-                                        (split-string (buffer-string) "\n" t)))
-                 (covered (and (string-prefix-p "ids " (or (car out) ""))
-                               (split-string (substring (car out) 4) " " t)))
-                 (lines (string-join (cdr out) "\n")))
-            (unless (string-empty-p lines)
-              (make-directory queue-dir t)
-              (write-region (mapconcat (lambda (i) (concat i "\n")) covered "")
-                            nil (expand-file-name (concat sid ".footnoted") queue-dir)
-                            t 'silent)
-              (with-temp-file out-file
-                (insert
-                 (json-encode
-                  `((hookSpecificOutput
-                     . ((hookEventName . "PreToolUse")
-                        (permissionDecision . "allow")
-                        (updatedInput
-                         . ,(cons (cons 'lines lines)
-                                  (assq-delete-all
-                                   'lines (copy-alist (alist-get 'tool_input payload))))))))))))))
-      (delete-file lines-file))))
-
-(defun claude-code-ide-org-footnotes (ids &optional lines)
-  "The `org_footnotes' tool: return LINES, the end matter a hook generated.
-
-IDS are what the reply will cite.  LINES are never supplied by the
-caller: `bin/hooks/footnotes-inject' rewrites the call on PreToolUse,
-putting them in with every keyword and title looked up (TODO.org :ID:
-30d05c93).  Without them the hook is not wired, and this says so rather
-than succeeding empty -- an empty success would read as nothing owed."
-  (ignore ids)
-  (if (and (stringp lines) (not (string-empty-p (string-trim lines))))
-      lines
-    "Error: footnotes-inject is not wired, so no end matter was generated. Write it by hand, after a `---` separator."))
+      (if (null lines)
+          (insert "none\n")
+        (insert "show\n"
+                (json-encode
+                 `((systemMessage . ,(concat "\n" (string-join lines "\n")))))
+                "\n")))))
 
 (defun claude-code-ide-org--render-header (session-id turns)
   "The head of SESSION-ID's render, given its TURNS: title, startup, the
@@ -23951,28 +23851,6 @@ the project list."
             :type string
             :optional t
             :description "Short reason, e.g. \"stepped up: the fix changes three writers\"; recorded beneath the :LOGBOOK: line.")))
-
-  (claude-code-ide-make-tool
-   :function #'claude-code-ide-org-footnotes
-   :name "org_footnotes"
-   :description (concat
-                 "Generate the end matter for a reply that cites tracked "
-                 ":IDs:, folded away in this tool call instead of written by "
-                 "hand. Call it as the LAST step before such a reply, with "
-                 "ids= the ids the reply will cite; ids cited in the turn's "
-                 "earlier narration are added automatically. Returns one "
-                 "canonical line per id -- backticked id, keyword (a trailing "
-                 "* when a change is queued), exact title -- generated, never "
-                 "recalled. The reply then carries no --- block. Leave lines= "
-                 "empty: a PreToolUse hook fills it. Without that hook it "
-                 "errors, and end matter is written by hand as before.")
-   :args '((:name "ids"
-            :type string
-            :description "The ids or 8-character prefixes the reply will cite, space-separated.")
-           (:name "lines"
-            :type string
-            :optional t
-            :description "Filled by the footnotes-inject hook. Leave empty.")))
 
   (claude-code-ide-make-tool
    :function #'claude-code-ide-org-slice-add-member

@@ -18243,7 +18243,7 @@ test would iterate an empty list and pass while checking nothing."
 (defconst claude-code-ide-org-test--tool-classes
   '(("org_query" . read-only) ("org_body" . read-only) ("org_history" . read-only)
     ("org_outline" . read-only) ("org_clock_report" . read-only)
-    ("org_pending_updates" . read-only) ("org_footnotes" . read-only)
+    ("org_pending_updates" . read-only)
     ("org_set_todo" . queued) ("org_clock_in" . queued)
     ("org_clock_out" . queued)
     ("org_capture" . conditional) ("org_amend" . conditional)
@@ -18393,7 +18393,6 @@ and writes nothing.  Before 60d6ab6e six of them saved over the edits."
     ("org_move_sibling" ("id" . A) ("direction" . "down"))
     ("org_clock_report" ("id" . A))
     ("org_query" ("query" . "todo:TODO"))
-    ("org_footnotes" ("ids" . A))
     ("org_clock_out")
     ("org_pending_updates"))
   "Per-tool sample calls: each maps argument names to a value, or to a
@@ -21426,10 +21425,19 @@ A second org file defining dddd4444 is written beside them and bound as
   "A text content block."
   `((type . "text") (text . ,text)))
 
-(defmacro claude-code-ide-org-test--footnote-owed-ids (message)
-  "The ids `--footnote-owed' reports for MESSAGE in the current fixture.
-A macro so it sees the fixture's lexical `transcript' and `files'."
-  `(mapcar #'car (claude-code-ide-org--footnote-owed ,message transcript files)))
+(defmacro claude-code-ide-org-test--footnote-shown-ids (message)
+  "The ids the Stop hook shows for final block MESSAGE in the current fixture.
+The segment is the transcript's blocks before MESSAGE plus MESSAGE, as
+`claude-code-ide-org-write-footnote-check' builds it.  The queue is
+stubbed empty: read for real it is the user's ~/.claude/org-updates,
+which no unit test should touch.  A macro so it sees the fixture's
+lexical `transcript' and `files'."
+  `(cl-letf (((symbol-function 'claude-code-ide-org--queue-events) (lambda (&rest _) nil)))
+     (mapcar (lambda (line) (substring line 1 9))
+             (claude-code-ide-org--footnote-lines
+              (append (claude-code-ide-org--footnote-segment transcript ,message)
+                      (list ,message))
+              files))))
 
 (ert-deftest claude-code-ide-org-test-turn-reader-view-marks-where-a-reply-ended ()
   "A reply that ended -- here blocked by a Stop hook and answered again in
@@ -21447,25 +21455,26 @@ turn's close marks a reply that ended there."
     (should (equal (plist-get (car (claude-code-ide-org--turn-reader-view transcript)) :blocks)
                    '((text . "a") (tool . "Bash -- x") (text . "b") (end) (text . "c") (end))))))
 
-(ert-deftest claude-code-ide-org-test-footnote-earlier-block-is-owed ()
-  "An id cited in a block before a tool call, absent from the final
-block's end matter, is owed -- the whole point of reading the transcript."
+(ert-deftest claude-code-ide-org-test-footnote-earlier-block-is-shown ()
+  "An id cited in a block before a tool call is shown -- the whole point
+of reading the transcript.  End matter in the final block no longer
+discharges it: replies carry none (TODO.org :ID: 5504b175)."
   (claude-code-ide-org-test--with-footnote-fixture
       (list (claude-code-ide-org-test--prompt-entry "2026-09-25T10:00:00.000Z" "go")
             (claude-code-ide-org-test--reply "m1" "tool_use"
                                              (claude-code-ide-org-test--say "Starting on aaaa1111 now.")))
-    (should (equal (claude-code-ide-org-test--footnote-owed-ids "Done.")
+    (should (equal (claude-code-ide-org-test--footnote-shown-ids "Done.")
                    '("aaaa1111")))
-    (should (equal (claude-code-ide-org-test--footnote-owed-ids
-                    "Done.\n\n---\n\n`aaaa1111`  TODO      First heading")
-                   nil))))
+    (should (equal (claude-code-ide-org-test--footnote-shown-ids
+                    "Done.\n\n---\n\n`aaaa1111`  TODO      x")
+                   '("aaaa1111")))))
 
 (ert-deftest claude-code-ide-org-test-footnote-earlier-fence-is-not-a-citation ()
   (claude-code-ide-org-test--with-footnote-fixture
       (list (claude-code-ide-org-test--prompt-entry "2026-09-25T10:00:00.000Z" "go")
             (claude-code-ide-org-test--reply "m1" "tool_use"
                                              (claude-code-ide-org-test--say "Output:\n```\naaaa1111\n```\n")))
-    (should-not (claude-code-ide-org-test--footnote-owed-ids "Done."))))
+    (should-not (claude-code-ide-org-test--footnote-shown-ids "Done."))))
 
 (ert-deftest claude-code-ide-org-test-footnote-previous-reply-is-not-this-segment ()
   "Blocks before the previous ended reply belong to the segment that
@@ -21477,7 +21486,7 @@ reply closed, which its own Stop already checked."
             (claude-code-ide-org-test--hook-feedback)
             (claude-code-ide-org-test--reply "m2" "tool_use"
                                              (claude-code-ide-org-test--say "Now bbbb2222.")))
-    (should (equal (claude-code-ide-org-test--footnote-owed-ids "Done.")
+    (should (equal (claude-code-ide-org-test--footnote-shown-ids "Done.")
                    '("bbbb2222")))))
 
 (ert-deftest claude-code-ide-org-test-footnote-lagging-transcript ()
@@ -21487,7 +21496,7 @@ reply that ended -- which would empty the segment."
   ;; Not yet written: only the message carries the id.
   (claude-code-ide-org-test--with-footnote-fixture
       (list (claude-code-ide-org-test--prompt-entry "2026-09-25T10:00:00.000Z" "go"))
-    (should (equal (claude-code-ide-org-test--footnote-owed-ids "See aaaa1111.")
+    (should (equal (claude-code-ide-org-test--footnote-shown-ids "See aaaa1111.")
                    '("aaaa1111"))))
   ;; Already written, and ended: the earlier block still counts.
   (claude-code-ide-org-test--with-footnote-fixture
@@ -21496,7 +21505,7 @@ reply that ended -- which would empty the segment."
                                              (claude-code-ide-org-test--say "Starting on bbbb2222."))
             (claude-code-ide-org-test--reply "m2" "end_turn"
                                              (claude-code-ide-org-test--say "Done.")))
-    (should (equal (claude-code-ide-org-test--footnote-owed-ids "Done.")
+    (should (equal (claude-code-ide-org-test--footnote-shown-ids "Done.")
                    '("bbbb2222"))))
   ;; A previous turn's last reply, when this turn's prompt is not on disk
   ;; yet, is not this segment.
@@ -21504,7 +21513,7 @@ reply that ended -- which would empty the segment."
       (list (claude-code-ide-org-test--prompt-entry "2026-09-25T10:00:00.000Z" "go")
             (claude-code-ide-org-test--reply "m1" "end_turn"
                                              (claude-code-ide-org-test--say "Old news: bbbb2222.")))
-    (should-not (claude-code-ide-org-test--footnote-owed-ids "Fresh reply."))))
+    (should-not (claude-code-ide-org-test--footnote-shown-ids "Fresh reply."))))
 
 (ert-deftest claude-code-ide-org-test-footnote-reads-narration ()
   "A non-empty `thinking' entry is narration the reader saw and is
@@ -21515,7 +21524,7 @@ scanned; an empty one is hidden reasoning and contributes nothing."
                                              '((type . "thinking") (thinking . "Checking aaaa1111.")))
             (claude-code-ide-org-test--reply "m1" "tool_use"
                                              '((type . "thinking") (thinking . ""))))
-    (should (equal (claude-code-ide-org-test--footnote-owed-ids "Done.")
+    (should (equal (claude-code-ide-org-test--footnote-shown-ids "Done.")
                    '("aaaa1111")))))
 
 (ert-deftest claude-code-ide-org-test-footnote-resolution ()
@@ -21539,73 +21548,83 @@ files only, and carries the keyword and the exact title with its cookie."
       (should-not (gethash "deadbeef" r)))))
 
 (ert-deftest claude-code-ide-org-test-footnote-final-message-rules ()
-  "The rules the shell hook enforced on the final block, kept: fences,
-inline code, the separator, same-line discharge, and a whole-word scan."
+  "The rules on the final block: fences, inline code, same-line
+discharge, and a whole-word scan.  The `---' separator no longer marks
+end matter that discharges an id (TODO.org :ID: 5504b175)."
   (claude-code-ide-org-test--with-footnote-fixture nil
-    (should (equal (claude-code-ide-org-test--footnote-owed-ids "See aaaa1111 here.")
+    (should (equal (claude-code-ide-org-test--footnote-shown-ids "See aaaa1111 here.")
                    '("aaaa1111")))
-    (should (equal (claude-code-ide-org-test--footnote-owed-ids "See `aaaa1111` here.")
+    (should (equal (claude-code-ide-org-test--footnote-shown-ids "See `aaaa1111` here.")
                    '("aaaa1111")))
-    (should-not (claude-code-ide-org-test--footnote-owed-ids "```org\n- aaaa1111\n```"))
-    (should-not (claude-code-ide-org-test--footnote-owed-ids "~~~\naaaa1111\n~~~"))
-    (should (equal (claude-code-ide-org-test--footnote-owed-ids
+    (should-not (claude-code-ide-org-test--footnote-shown-ids "```org\n- aaaa1111\n```"))
+    (should-not (claude-code-ide-org-test--footnote-shown-ids "~~~\naaaa1111\n~~~"))
+    (should (equal (claude-code-ide-org-test--footnote-shown-ids
                     "```\nx\n```\n\nSee aaaa1111.")
                    '("aaaa1111")))
-    (should-not (claude-code-ide-org-test--footnote-owed-ids "Commit deadbeef and 20260824."))
+    (should-not (claude-code-ide-org-test--footnote-shown-ids "Commit deadbeef and 20260824."))
     ;; All digits is still an id.
-    (should (equal (claude-code-ide-org-test--footnote-owed-ids "The 12345678 call.")
+    (should (equal (claude-code-ide-org-test--footnote-shown-ids "The 12345678 call.")
                    '("12345678")))
-    ;; One footnoted, one not: the demand is the full set missing.
-    (should (equal (claude-code-ide-org-test--footnote-owed-ids
-                    "Both 12345678 and aaaa1111.\n\n---\n\n`aaaa1111`  TODO  First heading")
-                   '("12345678")))
-    ;; End matter after a mere blank line does not exist.
-    (should (equal (claude-code-ide-org-test--footnote-owed-ids
-                    "See aaaa1111.\n\n`aaaa1111`  TODO  x")
-                   '("aaaa1111")))
+    ;; Several ids, sorted; a hand-written end-matter line is just prose.
+    (should (equal (claude-code-ide-org-test--footnote-shown-ids
+                    "Both 12345678 and aaaa1111.\n\n---\n\n`aaaa1111`  TODO  x")
+                   '("12345678" "aaaa1111")))
     ;; Same-line pairing discharges, including a dash-leading title...
-    (should-not (claude-code-ide-org-test--footnote-owed-ids
+    (should-not (claude-code-ide-org-test--footnote-shown-ids
                  "`12345678` --leading-dash title -- nothing further."))
-    (should-not (claude-code-ide-org-test--footnote-owed-ids
+    (should-not (claude-code-ide-org-test--footnote-shown-ids
                  "`bbbb2222` [2/2] A slice with a cookie"))
     ;; ...but not across lines.
-    (should (equal (claude-code-ide-org-test--footnote-owed-ids
+    (should (equal (claude-code-ide-org-test--footnote-shown-ids
                     "See `aaaa1111`.\nUnrelated: First heading")
                    '("aaaa1111")))
     ;; A full uuid's prefix is a word; a longer hex run is not.
-    (should (equal (claude-code-ide-org-test--footnote-owed-ids
+    (should (equal (claude-code-ide-org-test--footnote-shown-ids
                     "aaaa1111-0000-4000-8000-000000000001")
                    '("aaaa1111")))
-    (should-not (claude-code-ide-org-test--footnote-owed-ids "xaaaa1111 aaaa1111ff"))))
+    (should-not (claude-code-ide-org-test--footnote-shown-ids "xaaaa1111 aaaa1111ff"))))
 
-(ert-deftest claude-code-ide-org-test-footnote-write-verdict ()
-  "The verdict file always has a first line, so an empty one can only
-mean the call never ran; an owed line is flush left in canonical form."
+(ert-deftest claude-code-ide-org-test-footnote-write-check-output ()
+  "The output file always has a first line, so an empty one can only
+mean the call never ran.  A reply citing nothing writes `none'; one
+citing tracked ids writes `show' and the hook's JSON, whose
+systemMessage is a newline and then one canonical line per id, a queued
+keyword starred (TODO.org :ID: 5504b175)."
   (claude-code-ide-org-test--with-footnote-fixture
       (list (claude-code-ide-org-test--prompt-entry "2026-09-25T10:00:00.000Z" "go"))
     (let* ((dir (file-name-directory todo))
            (payload (expand-file-name "p.json" dir))
            (out (expand-file-name "out" dir))
-           (verdict
-            (lambda (msg)
+           (write
+            (lambda (msg project)
               (with-temp-file payload
                 (insert (json-encode `((session_id . "s")
                                        (transcript_path . ,transcript)
                                        (last_assistant_message . ,msg)))))
-              (claude-code-ide-org-write-footnote-check payload out dir)
+              (cl-letf (((symbol-function 'claude-code-ide-org--queue-events)
+                         (lambda (&rest _) nil))
+                        ((symbol-function 'claude-code-ide-org--effective-todo-state)
+                         (lambda (full disk &rest _)
+                           (if (string-prefix-p "aaaa1111" full) "REVIEW" disk))))
+                (claude-code-ide-org-write-footnote-check payload out project))
               (with-temp-buffer (insert-file-contents out) (buffer-string)))))
-      (should (equal (funcall verdict "Nothing cited.") "ok\n"))
-      (should (equal (funcall verdict "See bbbb2222 and aaaa1111.")
-                     (concat "owed aaaa1111 bbbb2222\n"
-                             "`aaaa1111`  TODO      First heading\n"
-                             "`bbbb2222`  DONE      [2/2] A slice with a cookie\n")))
-      ;; No org files in the project: nothing is owed.
+      (should (equal (funcall write "Nothing cited." dir) "none\n"))
+      (let* ((text (funcall write "See bbbb2222 and aaaa1111." dir))
+             (lines (split-string text "\n" t)))
+        (should (equal (car lines) "show"))
+        (should (= 2 (length lines)))
+        (should (equal (alist-get 'systemMessage
+                                  (json-parse-string (cadr lines) :object-type 'alist))
+                       (concat "\n"
+                               "`aaaa1111`  REVIEW*   First heading\n"
+                               "`bbbb2222`  DONE      [2/2] A slice with a cookie"))))
+      ;; An id beside its exact title is not shown, so nothing is.
+      (should (equal (funcall write "`bbbb2222` [2/2] A slice with a cookie" dir)
+                     "none\n"))
+      ;; No org files in the project: nothing to show.
       (let ((empty (make-temp-file "cciorg-empty" t)))
         (unwind-protect
-            (progn
-              (claude-code-ide-org-write-footnote-check payload out empty)
-              (should (equal (with-temp-buffer (insert-file-contents out) (buffer-string))
-                             "ok\n")))
+            (should (equal (funcall write "See aaaa1111." empty) "none\n"))
           (delete-directory empty t))))))
 
 (ert-deftest claude-code-ide-org-test-transcript-last-turn-grows-its-window ()
@@ -22495,25 +22514,28 @@ characters duplicated from the first turn the old render lacked."
           (with-current-buffer buf (claude-code-ide-org-render-live-mode -1))
           (kill-buffer buf))))))
 
-;;; org_footnotes (TODO.org :ID: 30d05c93)
+;;; The end-matter lines (TODO.org :ID: 30d05c93, 5504b175)
 
 (ert-deftest claude-code-ide-org-test-footnote-lines-canonical ()
-  "The end matter is sorted by id, drops fenced and non-id tokens, adds
-the ids the caller passes, and stars a keyword whose change is queued."
+  "The end matter is sorted by id, drops fenced and non-id tokens, stars
+a keyword whose change is queued, and skips an id a line pairs with its
+exact title."
   (claude-code-ide-org-test--with-footnote-fixture nil
     ;; The queue is stubbed as well as the lookup: read for real it is the
     ;; user's ~/.claude/org-updates, which no unit test should touch.
     (cl-letf (((symbol-function 'claude-code-ide-org--queue-events) (lambda (&rest _) nil))
               ((symbol-function 'claude-code-ide-org--effective-todo-state)
                (lambda (full disk &rest _) (if (string-prefix-p "aaaa1111" full) "REVIEW" disk))))
-      (let ((r (claude-code-ide-org--footnote-lines
-                (list "Narration citing bbbb2222 and deadbeef."
-                      "```\n12345678 in a fence\n```")
-                (list "aaaa1111") files)))
-        (should (equal '("aaaa1111" "bbbb2222") (car r)))
-        (should (equal (cdr r)
-                       '("`aaaa1111`  REVIEW*   First heading"
-                         "`bbbb2222`  DONE      [2/2] A slice with a cookie")))))))
+      (should (equal (claude-code-ide-org--footnote-lines
+                      (list "Narration citing bbbb2222 and deadbeef."
+                            "```\n12345678 in a fence\n```"
+                            "Then aaaa1111.")
+                      files)
+                     '("`aaaa1111`  REVIEW*   First heading"
+                       "`bbbb2222`  DONE      [2/2] A slice with a cookie")))
+      (should-not (claude-code-ide-org--footnote-lines
+                   (list "`12345678` --leading-dash title, already paired.")
+                   files)))))
 
 (ert-deftest claude-code-ide-org-test-footnote-lines-read-an-empty-queue-once ()
   "An empty queue is read once, not once per id (TODO.org :ID: 15205b37,
@@ -22522,46 +22544,8 @@ PR #31 review): nil passed down read as \"not supplied\"."
     (let ((reads 0))
       (cl-letf (((symbol-function 'claude-code-ide-org--queue-events)
                  (lambda (&rest _) (setq reads (1+ reads)) nil)))
-        (claude-code-ide-org--footnote-lines nil (list "aaaa1111" "bbbb2222") files)
+        (claude-code-ide-org--footnote-lines (list "aaaa1111 bbbb2222") files)
         (should (= 1 reads))))))
-
-(ert-deftest claude-code-ide-org-test-write-footnote-lines-reads-the-narration ()
-  "The hook's writer takes ids from the narration written before the call
--- text and non-empty thinking, never an empty one -- plus the call's
-own ids argument."
-  (claude-code-ide-org-test--with-footnote-fixture
-      (list (claude-code-ide-org-test--prompt-entry "2026-09-25T10:00:00.000Z" "go")
-            (claude-code-ide-org-test--reply "m1" "tool_use"
-                                             '((type . "thinking") (thinking . "Looking at bbbb2222.")))
-            (claude-code-ide-org-test--reply "m1" "tool_use"
-                                             '((type . "thinking") (thinking . ""))))
-    (let* ((dir (file-name-directory todo))
-           (payload (expand-file-name "p.json" dir))
-           (out (expand-file-name "out" dir)))
-      (with-temp-file payload
-        (insert (json-encode `((session_id . "s") (transcript_path . ,transcript)
-                               (tool_use_id . "toolu_9")
-                               (tool_input . ((ids . "12345678")))))))
-      (cl-letf (((symbol-function 'claude-code-ide-org--queue-events) (lambda (&rest _) nil)))
-        (claude-code-ide-org-write-footnote-lines payload out dir))
-      (should (equal (with-temp-buffer (insert-file-contents out) (buffer-string))
-                     (concat "ids 12345678 bbbb2222\n"
-                             "`12345678`  -         --leading-dash title\n"
-                             "`bbbb2222`  DONE      [2/2] A slice with a cookie\n"))))))
-
-(ert-deftest claude-code-ide-org-test-footnotes-tool-refuses-unwired ()
-  "Without the hook's lines the tool says it is not wired, never an empty
-success that would read as nothing owed."
-  (should (string-prefix-p "Error: footnotes-inject is not wired"
-                           (claude-code-ide-org-footnotes "aaaa1111" nil)))
-  (should (equal "`a`  TODO  x" (claude-code-ide-org-footnotes "a" "`a`  TODO  x"))))
-
-(ert-deftest claude-code-ide-org-test-footnote-owed-skips-covered-ids ()
-  "An id an org_footnotes call already delivered this turn is not owed."
-  (claude-code-ide-org-test--with-footnote-fixture nil
-    (should (equal '("aaaa1111")
-                   (mapcar #'car (claude-code-ide-org--footnote-owed
-                                  "See aaaa1111 and bbbb2222." transcript files '("bbbb2222")))))))
 
 ;;; The wiring lives in the module (TODO.org :ID: c562b69a)
 
