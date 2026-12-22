@@ -18,6 +18,7 @@ nor agree on whether it substitutes ${CLAUDE_PLUGIN_ROOT} in commands at all.
 Verify from a consuming repo; if the form fails, use one the harness does
 substitute.
 
+
 * TODO A heading whose body quotes an active repeater timestamp is treated as repeating at apply: DONE resets it to TODO and moves the quoted dates :code:
 :PROPERTIES:
 :ID:       fab98e14-376e-4a8b-bf9e-86aa14f74ff4
@@ -790,7 +791,7 @@ written by hand ([[id:6f3a5342-1905-4831-b712-3b6e5e83e0c4][6f3a5342]] is its mi
 unions or refuses, and never shortens the list.
 
 
-* DOING [0/6] 0.0.2: footnote-check blocks about half of all replies, because the end matter must be generated before the reply it annotates exists
+* DOING [2/2] 0.0.2: footnote-check blocks about half of all replies, because the end matter must be generated before the reply it annotates exists
 :PROPERTIES:
 :ID:       4f49ea34-5b8c-4ad8-8dbb-6f17126c420f
 :CREATED:  [2026-11-05 Thu 15:56]
@@ -798,7 +799,6 @@ unions or refuses, and never shortens the list.
 :KIND:     slice
 :COOKIE_DATA: checkbox recursive
 :MEMBERS:  5504b175-6577-4255-9f77-958a482170de 4a583ff2-2f6c-435b-acc2-9c52ad05539f 5ed2cfaa-8c0c-4aaa-bdfa-7762039817cc ea069e92-6051-48a1-b9a5-e3c6f166c89e 8bc0bbcf-12cf-412b-a9f4-e335286dda58 b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461
-:BLOCKER:  5504b175-6577-4255-9f77-958a482170de 4a583ff2-2f6c-435b-acc2-9c52ad05539f 5ed2cfaa-8c0c-4aaa-bdfa-7762039817cc ea069e92-6051-48a1-b9a5-e3c6f166c89e 8bc0bbcf-12cf-412b-a9f4-e335286dda58 b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461
 :END:
 :LOGBOOK:
 - State "NEXT"       from "TODO"       [2026-12-10 Thu 16:17] \\
@@ -833,19 +833,20 @@ a reply on demand.
 
 Planned:
 
-- [-] [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] DOING footnote-check shows the end matter it computes as a systemMessage, instead of blocking the stop for the session to write it
-- [ ] [[id:4a583ff2-2f6c-435b-acc2-9c52ad05539f][4a583ff2]] TODO footnote-check verifies that an id appears in the end matter, never that the title beside it is right
-- [ ] [[id:5ed2cfaa-8c0c-4aaa-bdfa-7762039817cc][5ed2cfaa]] TODO Nothing says which call ends a turn: org_clock_out, then org_footnotes, then the reply
-- [ ] [[id:ea069e92-6051-48a1-b9a5-e3c6f166c89e][ea069e92]] TODO footnote-check blocks every stop when its loop-guard file cannot be written
-- [ ] [[id:8bc0bbcf-12cf-412b-a9f4-e335286dda58][8bc0bbcf]] TODO footnotes-inject reads hook JSON with sed, so a path or id containing an escaped quote is cut short
-- [ ] [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]] TODO A /footnotes command prints the end matter for the previous reply, or an earlier one, on request
+- [X] [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] DONE footnote-check shows the end matter it computes as a systemMessage, instead of blocking the stop for the session to write it
+- [[id:4a583ff2-2f6c-435b-acc2-9c52ad05539f][4a583ff2]] CANCELLED footnote-check verifies that an id appears in the end matter, never that the title beside it is right
+- [[id:5ed2cfaa-8c0c-4aaa-bdfa-7762039817cc][5ed2cfaa]] CANCELLED Nothing says which call ends a turn: org_clock_out, then org_footnotes, then the reply
+- [[id:ea069e92-6051-48a1-b9a5-e3c6f166c89e][ea069e92]] CANCELLED footnote-check blocks every stop when its loop-guard file cannot be written
+- [[id:8bc0bbcf-12cf-412b-a9f4-e335286dda58][8bc0bbcf]] CANCELLED footnotes-inject reads hook JSON with sed, so a path or id containing an escaped quote is cut short
+- [X] [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]] DONE A /footnotes command prints the end matter for the previous reply, or an earlier one, on request
 
 Declared a flat slice 2026-11-05 (the user). [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] is the work. The four
 after it are made moot by it, not fixed: each closes CANCELLED, naming [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]],
 once it lands. [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]] comes last because it reuses the hook's resolver.
 
 
-* DOING footnote-check shows the end matter it computes as a systemMessage, instead of blocking the stop for the session to write it :code:arch:
+* DONE footnote-check shows the end matter it computes as a systemMessage, instead of blocking the stop for the session to write it :code:arch:
+CLOSED: [2026-12-22 Tue 08:35]
 :PROPERTIES:
 :ID:       5504b175-6577-4255-9f77-958a482170de
 :CREATED:  [2026-11-05 Thu 15:56]
@@ -863,12 +864,22 @@ CLOCK: [2026-12-15 Tue 18:37]--[2026-12-15 Tue 18:41] =>  0:04
 - [2026-12-15 Tue 18:37]--[2026-12-15 Tue 18:41] brainstorm footnote-check systemMessage design
 - Tags ":code:arch:" from ":code:"     [2026-12-15 Tue 18:56] \\
   retires org_footnotes and rewrites the shipped citation rules
+CLOCK: [2026-12-21 Mon 09:20]--[2026-12-21 Mon 09:28] =>  0:08
 - State "DOING"      from "TODO"       [2026-12-21 Mon 09:20] \\
   implementation starting per PLAN
+- [2026-12-21 Mon 09:20]--[2026-12-21 Mon 09:28] footnote-check systemMessage implementation
 CLOCK: [2026-12-21 Mon 09:31]--[2026-12-21 Mon 09:32] =>  0:01
 - [2026-12-21 Mon 09:31]--[2026-12-21 Mon 09:32] brainstorm footnote-check systemMessage design
 CLOCK: [2026-12-21 Mon 13:00]--[2026-12-21 Mon 13:01] =>  0:01
 - [2026-12-21 Mon 13:00]--[2026-12-21 Mon 13:01] brainstorm footnote-check systemMessage design
+CLOCK: [2026-12-21 Mon 13:05]--[2026-12-21 Mon 13:06] =>  0:01
+- [2026-12-21 Mon 13:05]--[2026-12-21 Mon 13:06] footnote-check systemMessage implementation
+CLOCK: [2026-12-21 Mon 13:13]--[2026-12-21 Mon 13:14] =>  0:01
+- [2026-12-21 Mon 13:13]--[2026-12-21 Mon 13:14] footnote-check systemMessage implementation
+CLOCK: [2026-12-22 Tue 08:33]--[2026-12-22 Tue 08:34] =>  0:01
+- [2026-12-22 Tue 08:33]--[2026-12-22 Tue 08:34] footnote-check systemMessage implementation
+- State "DONE"       from "DOING"      [2026-12-22 Tue 08:35] \\
+  shipped c9b6ed1, verified live terminal and vterm
 :END:
 :PLAN:
 Architectural (the user, 2026-12-15). The reply carries no end matter at all;
@@ -970,8 +981,8 @@ org_footnotes, its inject hook and the end-matter rules are gone. Verified live
 in the terminal and in vterm.
 
 
-
-* TODO A /footnotes command prints the end matter for the previous reply, or an earlier one, on request :code:bounded:
+* DONE A /footnotes command prints the end matter for the previous reply, or an earlier one, on request :code:bounded:
+CLOSED: [2026-12-22 Tue 10:21]
 :PROPERTIES:
 :ID:       b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461
 :CREATED:  [2026-11-05 Thu 15:56]
@@ -985,6 +996,19 @@ CLOCK: [2026-12-17 Thu 13:07]--[2026-12-17 Thu 13:09] =>  0:02
   reuses the footnote resolver; new command, no interface changed
 CLOCK: [2026-12-17 Thu 13:20]--[2026-12-17 Thu 13:21] =>  0:01
 - [2026-12-17 Thu 13:20]--[2026-12-17 Thu 13:21] brainstorm /footnotes command
+- State "NEXT"       from "TODO"       [2026-12-22 Tue 08:35] \\
+  nominated: last member of 4f49ea34
+- [2026-12-22 Tue 08:36]--[2026-12-22 Tue 08:37] assigned at review
+- State "DOING"      from "NEXT"       [2026-12-22 Tue 08:37] \\
+  recompute decided; implementation starts
+CLOCK: [2026-12-22 Tue 08:38]--[2026-12-22 Tue 08:43] =>  0:05
+- [2026-12-22 Tue 08:38]--[2026-12-22 Tue 08:43] /footnotes command implementation
+CLOCK: [2026-12-22 Tue 08:47]--[2026-12-22 Tue 08:48] =>  0:01
+- [2026-12-22 Tue 08:47]--[2026-12-22 Tue 08:48] /footnotes command implementation
+CLOCK: [2026-12-22 Tue 10:13]--[2026-12-22 Tue 10:20] =>  0:07
+- [2026-12-22 Tue 10:13]--[2026-12-22 Tue 10:20] /footnotes command implementation
+- State "DONE"       from "DOING"      [2026-12-22 Tue 10:21] \\
+  shipped d8a5c73, verified live
 :END:
 :PLAN:
 Bounded (the user, 2026-12-17). /footnotes re-shows the previous reply's end
@@ -1058,7 +1082,6 @@ Resolved by commit [[orgit-rev:./::d8a5c73][d8a5c73]]: /footnotes [N] recomputes
 previous reply, or the Nth finished one back, with keywords as they stand now.
 Verified live in this repo; under a plugin install it is unverified, filed as
 [[id:a56ce61e-58c2-4f1e-9eed-cea022574bb8][a56ce61e]].
-
 
 
 * REVIEW Warp now posts its own notifications for Claude Code, alongside the osascript Notification hook's Script Editor ones :spike:
@@ -1492,11 +1515,16 @@ points at it, so the next clock-out rewrites it or errors. Found by a repo audit
 org-clock-marker falls inside it.
 
 
-* TODO footnotes-inject reads hook JSON with sed, so a path or id containing an escaped quote is cut short :code:
+* CANCELLED footnotes-inject reads hook JSON with sed, so a path or id containing an escaped quote is cut short :code:
+CLOSED: [2026-12-22 Tue 08:35]
 :PROPERTIES:
 :ID:       8bc0bbcf-12cf-412b-a9f4-e335286dda58
 :CREATED:  [2026-10-27 Tue 13:23]
 :CATEGORY: Dev
+:END:
+:LOGBOOK:
+- State "CANCELLED"  from "TODO"       [2026-12-22 Tue 08:35] \\
+  moot: 5504b175 deleted footnotes-inject
 :END:
 :PLAN:
 Closes CANCELLED once [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] lands, naming it: bin/hooks/footnotes-inject is
@@ -1520,7 +1548,6 @@ Proposed: read both fields with jq, as the sibling hooks do.
 Cancelled, made moot by [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]]: bin/hooks/footnotes-inject was deleted with
 org_footnotes, so its sed parsing went with it. The jq rule it implied is
 carried into [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]]'s plan.
-
 
 
 * TODO claude-org-setup assigns mcp_action and nothing reads it :code:
@@ -1721,11 +1748,16 @@ same hook saying nothing when Emacs is down, and [[id:826d621c-25f5-4f06-9961-4b
   and delete the setq.
 
 
-* TODO footnote-check blocks every stop when its loop-guard file cannot be written :code:
+* CANCELLED footnote-check blocks every stop when its loop-guard file cannot be written :code:
+CLOSED: [2026-12-22 Tue 08:35]
 :PROPERTIES:
 :ID:       ea069e92-6051-48a1-b9a5-e3c6f166c89e
 :CREATED:  [2026-10-27 Tue 12:49]
 :CATEGORY: Dev
+:END:
+:LOGBOOK:
+- State "CANCELLED"  from "TODO"       [2026-12-22 Tue 08:35] \\
+  moot: 5504b175 hook never blocks
 :END:
 :PLAN:
 Closes CANCELLED once [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] lands, naming it: the hook never blocks, so the
@@ -1747,7 +1779,6 @@ test for an unwritable directory; copy both.
 
 Cancelled, made moot by [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]]: the hook never blocks, so the loop-guard
 sentinel was deleted rather than repaired.
-
 
 
 * TODO org_capture's title goes through capture-template expansion, so a newline splits the heading and %^ opens a prompt :code:bounded:
@@ -4539,11 +4570,16 @@ late, shows it to the user as an item in every review, and keeps the org clock
 that apply displaces.
 
 
-* TODO Nothing says which call ends a turn: org_clock_out, then org_footnotes, then the reply
+* CANCELLED Nothing says which call ends a turn: org_clock_out, then org_footnotes, then the reply
+CLOSED: [2026-12-22 Tue 08:35]
 :PROPERTIES:
 :ID:       5ed2cfaa-8c0c-4aaa-bdfa-7762039817cc
 :CREATED:  [2026-09-28 Mon 07:43]
 :CATEGORY: Skill
+:END:
+:LOGBOOK:
+- State "CANCELLED"  from "TODO"       [2026-12-22 Tue 08:35] \\
+  moot: 5504b175 deleted org_footnotes
 :END:
 :PLAN:
 Closes CANCELLED once [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] lands, naming it: org_footnotes is deleted, so
@@ -4565,7 +4601,6 @@ budget. Found at [[id:30d05c93-f82b-40c0-9181-d018323af49f][30d05c93]]'s close.
 
 Cancelled, made moot by [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]]: org_footnotes is deleted, so the only ordering
 left is the existing rule that org_clock_out is the turn's last call.
-
 
 
 * TODO The archive double write has three live conditions no replay tested: auto-revert of DONE.org mid-pass, a stale DONE.org buffer, the system clipboard :code:
@@ -4946,11 +4981,16 @@ slice gathers review-pass judgement work, so it may belong there, which is the
 user's scheduling call.
 
 
-* TODO footnote-check verifies that an id appears in the end matter, never that the title beside it is right :code:
+* CANCELLED footnote-check verifies that an id appears in the end matter, never that the title beside it is right :code:
+CLOSED: [2026-12-22 Tue 08:35]
 :PROPERTIES:
 :ID:       4a583ff2-2f6c-435b-acc2-9c52ad05539f
 :CREATED:  [2026-09-24 Thu 15:26]
 :CATEGORY: Skill
+:END:
+:LOGBOOK:
+- State "CANCELLED"  from "TODO"       [2026-12-22 Tue 08:35] \\
+  moot: 5504b175 generates every title
 :END:
 :PLAN:
 Closes CANCELLED once [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] lands, naming it: the session no longer writes
@@ -4979,7 +5019,6 @@ from the file, and the hook deliberately knows nothing of the queue.
 
 Cancelled, made moot by [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]]: the session no longer writes titles, the hook
 generates every one from the heading, so no written title is left to verify.
-
 
 
 * TODO Sessions share one working tree, so a pathspec commit of TODO.org carries edits another writer has not committed :code:
