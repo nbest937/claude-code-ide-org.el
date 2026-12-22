@@ -2,6 +2,22 @@
 #+TAGS: code prose research spike bounded arch
 #+ARCHIVE: DONE.org::datetree/
 #+STARTUP: logdrawer logdone content
+* TODO /footnotes is unverified under a plugin install, where ${CLAUDE_PLUGIN_ROOT:-.} may reach the shell unsubstituted and resolve to the consuming repo :code:
+:PROPERTIES:
+:ID:       a56ce61e-58c2-4f1e-9eed-cea022574bb8
+:CREATED:  [2026-12-22 Tue 10:20]
+:CATEGORY: Dev
+:END:
+
+commands/footnotes.md runs "${CLAUDE_PLUGIN_ROOT:-.}/bin/footnotes". In this
+repo, through the .claude/commands symlink, the form reached the shell as
+written and resolved to ".", the repo root ([[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]], 2026-12-22). Under a
+plugin install "." is the consuming repo, which has no bin/footnotes, and the
+docs neither say whether the harness substitutes the :- form in a command body
+nor agree on whether it substitutes ${CLAUDE_PLUGIN_ROOT} in commands at all.
+Verify from a consuming repo; if the form fails, use one the harness does
+substitute.
+
 * TODO A heading whose body quotes an active repeater timestamp is treated as repeating at apply: DONE resets it to TODO and moves the quoted dates :code:
 :PROPERTIES:
 :ID:       fab98e14-376e-4a8b-bf9e-86aa14f74ff4
@@ -988,15 +1004,48 @@ whose Stop systemMessage it re-shows.
  hanging. Live, by hand: /footnotes and /footnotes 2 in a session, compared with
  what the Stop hook showed for those replies.
 
-**Open, to decide before the work starts** (found closing [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]], 2026-12-22):
- every Stop systemMessage is already in the session's transcript as a
- hook_system_message record, so /footnotes N could read the Nth most recent one
- instead of recomputing. Cheaper and needs no Emacs, but it shows keywords as
- they were when that reply ended, not as they are now; recomputing shows the
- present. Ask the user which.
+**Recompute, not replay** (the user, 2026-12-22). Every Stop systemMessage is
+also in the transcript as a hook_system_message record, and replaying the Nth
+one would need no Emacs. Declined: it shows keywords as they were, and for a
+reply whose stop met an outage it holds only the notice, which is exactly when
+/footnotes is reached for.
 
 Carried from [[id:8bc0bbcf-12cf-412b-a9f4-e335286dda58][8bc0bbcf]] at its cancellation: any hook or transcript JSON the shell
 step reads is parsed with jq, as the sibling hooks do, never sed.
+:END:
+:DEBRIEF:
+**Shipped** (commit [[orgit-rev:./::d8a5c73][d8a5c73]]): commands/footnotes.md, linked into
+.claude/commands/; bin/footnotes, a POSIX stub with the 3 s watchdog that always
+exits 0; claude-code-ide-org-write-footnotes-for-reply over
+--footnotes-for-reply, which takes the Nth of the transcript's finished turns
+(--transcript-finished-turns, so the running /footnotes turn is not counted and
+a reply continued after a blocked stop is one) and resolves its text and
+narration through --footnote-lines. N arrives as a string; anything but a
+positive whole number, an out-of-range N, a missing transcript and a reply
+citing nothing each get one line. README and CLAUDE.md name the command.
+
+**Verified.** Two ERT tests against a fixture transcript (turn choice, a
+blocked-stop reply as one, fenced and untracked ids, starring, range, no files,
+no transcript, refused N); bin/footnotes-test, 10 cases through a fake
+emacsclient, hermetic. Discrimination: with HEAD's config.el the shell suite
+went 3 passed, 7 failed (the 3 are the stub's own outage cases) and ERT failed
+exactly the two new tests. bin/test 1020, bin/test-all 28 suites, 1854 passed.
+Live, typed by the user 2026-12-22: /footnotes and /footnotes 3 printed the
+right replies' lines, checked against each turn's cited ids. The parse takes
+0.16 s on a 4 MB transcript.
+
+**Settled by trying.** The harness substitutes ${CLAUDE_SESSION_ID} into the
+command body, so the id is an argument and CLAUDE_CODE_SESSION_ID only a
+fallback; an empty $ARGUMENTS vanishes, so N defaults in the stub. The harness
+does not run the ! step, typed or invoked: it hands the model an instruction to
+run it, costing one tool call, and allowed-tools grants nothing there.
+${CLAUDE_PLUGIN_ROOT:-.} reaches the shell as written; right here, unverified
+under a plugin install, filed as [[id:a56ce61e-58c2-4f1e-9eed-cea022574bb8][a56ce61e]].
+
+**Differed from the plan.** The transcript-replay alternative was raised and
+ declined (recorded in :PLAN:). Not done and not worth filing: a /footnotes
+ reply counts as a reply, so two in a row make the second say the previous reply
+ cites nothing.
 :END:
 
 Reads the last assistant reply from the transcript, resolves its ids with the
@@ -1004,6 +1053,12 @@ same function footnote-check uses, and prints the canonical lines. A slash
 command costs a model turn, so the lines should come from a !-preprocessed shell
 step and the turn only relay them. Re-shows what the systemMessage showed once,
 for a reply that has scrolled away.
+
+Resolved by commit [[orgit-rev:./::d8a5c73][d8a5c73]]: /footnotes [N] recomputes the end matter for the
+previous reply, or the Nth finished one back, with keywords as they stand now.
+Verified live in this repo; under a plugin install it is unverified, filed as
+[[id:a56ce61e-58c2-4f1e-9eed-cea022574bb8][a56ce61e]].
+
 
 
 * REVIEW Warp now posts its own notifications for Claude Code, alongside the osascript Notification hook's Script Editor ones :spike:
