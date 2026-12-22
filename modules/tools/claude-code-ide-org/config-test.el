@@ -21584,6 +21584,87 @@ end matter that discharges an id (TODO.org :ID: 5504b175)."
                    '("aaaa1111")))
     (should-not (claude-code-ide-org-test--footnote-shown-ids "xaaaa1111 aaaa1111ff"))))
 
+(defun claude-code-ide-org-test--footnotes-transcript ()
+  "Three finished turns and the unfinished /footnotes turn that asks.
+The first cites aaaa1111; the second cites nothing tracked, quoting
+aaaa1111 only inside a fence; the third is one reply continued after a
+blocked stop, citing bbbb2222 before the block, aaaa1111 after it, and
+an untracked deadbeef."
+  (let ((text (lambda (s) `((type . "text") (text . ,s)))))
+    (list (claude-code-ide-org-test--prompt-entry "2026-09-25T10:00:00.000Z" "first")
+          (claude-code-ide-org-test--reply "m1" "end_turn" (funcall text "See aaaa1111."))
+          (claude-code-ide-org-test--turn-end "2026-09-25T10:00:03.000Z")
+          (claude-code-ide-org-test--prompt-entry "2026-09-25T10:01:00.000Z" "second")
+          (claude-code-ide-org-test--reply
+           "m2" "end_turn" (funcall text "Nothing tracked:\n```\naaaa1111\n```"))
+          (claude-code-ide-org-test--turn-end "2026-09-25T10:01:03.000Z")
+          (claude-code-ide-org-test--prompt-entry "2026-09-25T10:02:00.000Z" "third")
+          (claude-code-ide-org-test--reply "m3" "end_turn" (funcall text "Earlier, bbbb2222."))
+          (claude-code-ide-org-test--hook-feedback)
+          (claude-code-ide-org-test--reply
+           "m4" "end_turn" (funcall text "Then aaaa1111, and deadbeef is no heading."))
+          (claude-code-ide-org-test--turn-end "2026-09-25T10:02:03.000Z")
+          (claude-code-ide-org-test--prompt-entry "2026-09-25T10:03:00.000Z" "/footnotes"))))
+
+(defmacro claude-code-ide-org-test--with-footnotes-stubs (&rest body)
+  "Run BODY with the queue empty and aaaa1111's keyword queued as REVIEW."
+  `(cl-letf (((symbol-function 'claude-code-ide-org--queue-events)
+              (lambda (&rest _) nil))
+             ((symbol-function 'claude-code-ide-org--effective-todo-state)
+              (lambda (full disk &rest _)
+                (if (string-prefix-p "aaaa1111" full) "REVIEW" disk))))
+     ,@body))
+
+(ert-deftest claude-code-ide-org-test-footnotes-for-reply-picks-the-turn ()
+  "/footnotes N shows the Nth finished reply back, the running /footnotes
+turn not counted.  A reply continued after a blocked stop is one reply,
+so both halves' ids show; a fenced id and an untracked one do not; a
+queued keyword is starred; past the last reply it says how many there
+are (TODO.org :ID: b7cbb44d)."
+  (claude-code-ide-org-test--with-footnote-fixture
+      (claude-code-ide-org-test--footnotes-transcript)
+    (claude-code-ide-org-test--with-footnotes-stubs
+     (should (equal (claude-code-ide-org--footnotes-for-reply transcript 1 files)
+                    (concat "`aaaa1111`  REVIEW*   First heading\n"
+                            "`bbbb2222`  DONE      [2/2] A slice with a cookie")))
+     (should (equal (claude-code-ide-org--footnotes-for-reply transcript 2 files)
+                    "footnotes: the reply 2 back cites no tracked heading"))
+     (should (equal (claude-code-ide-org--footnotes-for-reply transcript 3 files)
+                    "`aaaa1111`  REVIEW*   First heading"))
+     (should (equal (claude-code-ide-org--footnotes-for-reply transcript 4 files)
+                    "footnotes: only 3 finished replies in this session"))
+     ;; No org files to resolve against: nothing is tracked.
+     (should (equal (claude-code-ide-org--footnotes-for-reply transcript 1 nil)
+                    "footnotes: the previous reply cites no tracked heading"))
+     (should (equal (claude-code-ide-org--footnotes-for-reply nil 1 files)
+                    "footnotes: no transcript found for this session")))))
+
+(ert-deftest claude-code-ide-org-test-footnotes-write-for-reply ()
+  "The writer always leaves a non-empty answer, so an empty output file
+can only mean the call never ran.  N arrives as a string from the
+command line and anything but a positive whole number is answered, not
+signalled; the ids resolve against the project's TODO.org."
+  (claude-code-ide-org-test--with-footnote-fixture
+      (claude-code-ide-org-test--footnotes-transcript)
+    (let* ((dir (file-name-directory todo))
+           (out (expand-file-name "out" dir))
+           (write (lambda (n &optional sid)
+                    (cl-letf (((symbol-function 'claude-code-ide-org--transcript-file)
+                               (lambda (s) (and (equal s "s1") transcript))))
+                      (claude-code-ide-org-test--with-footnotes-stubs
+                       (claude-code-ide-org-write-footnotes-for-reply
+                        (or sid "s1") n out dir)))
+                    (with-temp-buffer (insert-file-contents out) (buffer-string)))))
+      (should (equal (funcall write "3") "`aaaa1111`  REVIEW*   First heading\n"))
+      (should (equal (funcall write " 2 ")
+                     "footnotes: the reply 2 back cites no tracked heading\n"))
+      (should (equal (funcall write "0")
+                     "footnotes: N must be a positive whole number, not \"0\"\n"))
+      (should (equal (funcall write "two")
+                     "footnotes: N must be a positive whole number, not \"two\"\n"))
+      (should (equal (funcall write "1" "nobody")
+                     "footnotes: no transcript found for this session\n")))))
+
 (ert-deftest claude-code-ide-org-test-footnote-write-check-output ()
   "The output file always has a first line, so an empty one can only
 mean the call never ran.  A reply citing nothing writes `none'; one

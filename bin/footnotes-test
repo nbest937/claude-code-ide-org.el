@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Tests for bin/footnotes, the stub behind the /footnotes command
+# (TODO.org :ID: b7cbb44d).
+#
+# Shell, not ERT: the thing under test is a shell script taking arguments
+# and printing text, and testing it through its real interface is the
+# only way to catch a quoting or exit-code mistake -- a non-zero exit
+# would abort the command's `!' step. Always prints a result: silence is
+# not a passing check.
+#
+# HERMETIC. The project is a scratch directory with its own TODO.org; the
+# queue directory and CLAUDE_CODE_SESSION_ID are isolated. The transcript
+# is a scratch file too: the fake emacsclient overrides
+# `claude-code-ide-org--transcript-file' to return it for this suite's
+# session id, since the real lookup globs the user's transcripts.
+#
+# A STUB OVER ELISP, so a fake `emacsclient' first on PATH evaluates the
+# form in a batch Emacs loading THIS tree's module, never the user's
+# running one. FAKE_EMACS=down plays an unreachable server, =slow a hung
+# evaluation. `org-id-locations-file' is bound to a temp path, as in
+# bin/footnote-check-test.
+
+set -uo pipefail
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+stub="$repo/bin/footnotes"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+sid="footnotes-test"
+export CLAUDE_ORG_QUEUE_DIR="$tmp/queue"
+export CLAUDE_CODE_SESSION_ID="$sid"
+mkdir -p "$CLAUDE_ORG_QUEUE_DIR" "$tmp/project"
+export CLAUDE_PROJECT_DIR="$tmp/project"
+
+cat >"$tmp/project/TODO.org" <<'EOF'
+#+TODO: TODO NEXT DOING REVIEW WAITING | DONE CANCELLED
+
+* TODO First heading
+:PROPERTIES:
+:ID:       aaaa1111-0000-4000-8000-000000000001
+:END:
+
+* TODO Queued heading
+:PROPERTIES:
+:ID:       cccc3333-0000-4000-8000-000000000003
+:END:
+EOF
+
+# A pending todo event for cccc3333, so its keyword shows starred.
+printf '%s\n' '{"ts":"2026-12-21T09:00:00-0600","kind":"todo","id":"cccc3333-0000-4000-8000-000000000003","state":"REVIEW","from":"TODO","session_id":"'"$sid"'","cwd":"'"$tmp/project"'","eid":"e1"}' \
+  >"$CLAUDE_ORG_QUEUE_DIR/$sid.jsonl"
+
+# Two finished turns -- one citing nothing tracked, one citing two ids
+# and an untracked token -- then the running /footnotes turn.
+cat >"$tmp/t.jsonl" <<'EOF'
+{"type":"user","timestamp":"2026-12-21T10:00:00.000Z","message":{"role":"user","content":"first"}}
+{"type":"assistant","timestamp":"2026-12-21T10:00:01.000Z","message":{"role":"assistant","id":"m1","stop_reason":"end_turn","content":[{"type":"text","text":"Nothing tracked here."}]}}
+{"type":"system","subtype":"turn_duration","timestamp":"2026-12-21T10:00:02.000Z","durationMs":1000}
+{"type":"user","timestamp":"2026-12-21T10:01:00.000Z","message":{"role":"user","content":"second"}}
+{"type":"assistant","timestamp":"2026-12-21T10:01:01.000Z","message":{"role":"assistant","id":"m2","stop_reason":"end_turn","content":[{"type":"text","text":"See cccc3333 and aaaa1111; deadbeef is nothing."}]}}
+{"type":"system","subtype":"turn_duration","timestamp":"2026-12-21T10:01:02.000Z","durationMs":1000}
+{"type":"user","timestamp":"2026-12-21T10:02:00.000Z","message":{"role":"user","content":"/footnotes"}}
+EOF
+
+mkdir -p "$tmp/fakebin"
+{
+  printf '#!/usr/bin/env bash\n'
+  printf 'case "${FAKE_EMACS:-batch}" in\n'
+  printf '  down) echo "emacsclient: can'"'"'t find socket" >&2; exit 1 ;;\n'
+  printf '  slow) sleep 10; exit 0 ;;\n'
+  printf 'esac\n'
+  printf 'exec %q' "$repo/bin/lib/batch-emacs"
+  printf " --eval %q" "(setq org-id-locations-file \"$tmp/org-id-locations\")"
+  printf " -l %q" "$repo/modules/tools/claude-code-ide-org/config.el"
+  printf " --eval %q" "(setq claude-code-ide-org-queue-directory \"$CLAUDE_ORG_QUEUE_DIR\")"
+  printf " --eval %q" "(advice-add 'claude-code-ide-org--transcript-file :override (lambda (s) (and (equal s \"$sid\") \"$tmp/t.jsonl\")))"
+  printf ' --eval "$2" >/dev/null 2>&1\n'
+} >"$tmp/fakebin/emacsclient"
+chmod +x "$tmp/fakebin/emacsclient"
+export PATH="$tmp/fakebin:$PATH"
+
+pass=0; fail=0
+ok ()   { printf 'ok   - %s\n' "$1"; pass=$((pass+1)); }
+bad ()  { printf 'FAIL - %s: %s\n' "$1" "$2"; fail=$((fail+1)); }
+
+# run <args...> -> sets RC, OUT (stdout), ERR (stderr)
+run () {
+  OUT="$("$stub" "$@" 2>"$tmp/err")"; RC=$?
+  ERR="$(cat "$tmp/err")"
+}
+
+# expect <name> <wanted stdout> <args...>: also exit 0 and empty stderr.
+expect () {
+  local name="$1" want="$2"; shift 2
+  run "$@"
+  if [[ $RC -ne 0 ]]; then bad "$name" "exit $RC"
+  elif [[ -n "$ERR" ]]; then bad "$name" "stderr: $ERR"
+  elif [[ "$OUT" != "$want" ]]; then bad "$name" "got: $OUT"
+  else ok "$name"; fi
+}
+
+both='`aaaa1111`  TODO      First heading
+`cccc3333`  REVIEW*   Queued heading'
+
+expect "no N shows the previous reply, sorted, queued keyword starred" "$both" "$sid"
+expect "N=1 is the previous reply" "$both" "$sid" 1
+expect "N=2 cites nothing tracked" \
+  "footnotes: the reply 2 back cites no tracked heading" "$sid" 2
+expect "N past the last reply says how many" \
+  "footnotes: only 2 finished replies in this session" "$sid" 9
+expect "a non-number N is answered, not failed" \
+  'footnotes: N must be a positive whole number, not "x"' "$sid" x
+expect "an empty session id falls back to CLAUDE_CODE_SESSION_ID" "$both" "" 1
+expect "an unknown session has no transcript" \
+  "footnotes: no transcript found for this session" "someone-else" 1
+
+FAKE_EMACS=down expect "Emacs unreachable prints the notice and exits 0" \
+  "footnotes: Emacs did not answer" "$sid" 1
+
+start=$(date +%s)
+FAKE_EMACS=slow expect "a hung Emacs is cut off with the notice" \
+  "footnotes: Emacs did not answer" "$sid" 1
+elapsed=$(( $(date +%s) - start ))
+if [[ $elapsed -le 5 ]]; then ok "the watchdog fires in about 3 s (${elapsed}s)"
+else bad "the watchdog fires in about 3 s" "took ${elapsed}s"; fi
+
+printf 'footnotes-test: %d passed, %d failed\n' "$pass" "$fail"
+[[ $fail -eq 0 ]]

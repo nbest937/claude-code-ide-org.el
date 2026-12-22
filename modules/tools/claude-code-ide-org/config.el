@@ -15507,6 +15507,71 @@ the stub reports as Emacs not answering (TODO.org :ID: 5504b175)."
                  `((systemMessage . ,(concat "\n" (string-join lines "\n")))))
                 "\n")))))
 
+;;; /footnotes: the end matter again, on request ------------------------------
+;;
+;; `bin/footnotes', run by the `/footnotes' command's `!' step, is a stub
+;; over this (TODO.org :ID: b7cbb44d).  It recomputes rather than replays
+;; the Stop hook's systemMessage, which the transcript also holds: a
+;; replay shows keywords as they were, and for a reply whose stop met an
+;; outage it holds only the notice -- exactly when /footnotes is reached
+;; for (the user, 2026-12-22).
+
+(defun claude-code-ide-org--footnotes-for-reply (file n files)
+  "The text /footnotes prints for the reply N back in transcript FILE.
+FILES are the project's org files.  A reply is a whole finished turn, so
+one continued after a blocked stop is the one reply the reader saw, and
+the turn still running -- the /footnotes turn itself -- is not counted:
+`claude-code-ide-org--transcript-finished-turns' leaves it out.  Every
+answer is a non-empty string: the end-matter lines, or one line saying
+why there are none."
+  (let* ((turns (and file (file-readable-p file)
+                     (car (claude-code-ide-org--transcript-finished-turns file 0))))
+         (count (length turns)))
+    (cond
+     ((null file) "footnotes: no transcript found for this session")
+     ((> n count)
+      (format "footnotes: only %d finished %s in this session"
+              count (if (= count 1) "reply" "replies")))
+     (t
+      (let* ((turn (nth (- count n) turns))
+             (blocks (delq nil (mapcar (lambda (b)
+                                         (and (memq (car b) '(text narration))
+                                              (cdr b)))
+                                       (plist-get turn :blocks))))
+             (lines (and files blocks
+                         (claude-code-ide-org--footnote-lines blocks files))))
+        (if lines
+            (string-join lines "\n")
+          (if (= n 1)
+              "footnotes: the previous reply cites no tracked heading"
+            (format "footnotes: the reply %d back cites no tracked heading" n))))))))
+
+(defun claude-code-ide-org-write-footnotes-for-reply (session-id n out-file project)
+  "Write what /footnotes prints for SESSION-ID's reply N back to OUT-FILE.
+
+Called by `bin/footnotes' through `emacsclient -e', which passes the
+session id and PROJECT, the project root, as arguments: `getenv' here
+would read the server's environment, not the command's.  N is a string
+from the command line; anything but a positive integer is refused in
+the output rather than signalled.  Ids resolve against PROJECT's
+TODO.org and DONE.org only, as in the Stop hook.  OUT-FILE always gets
+a non-empty answer, so an empty one means the call never ran, which the
+stub reports as Emacs not answering."
+  (let* ((k (and (stringp n)
+                 (string-match-p "\\`[1-9][0-9]*\\'" (string-trim n))
+                 (string-to-number (string-trim n))))
+         (files (and (stringp project) (not (string-empty-p project))
+                     (seq-filter #'file-readable-p
+                                 (list (expand-file-name "TODO.org" project)
+                                       (expand-file-name "DONE.org" project)))))
+         (text (if k
+                   (claude-code-ide-org--footnotes-for-reply
+                    (claude-code-ide-org--transcript-file session-id) k files)
+                 (format "footnotes: N must be a positive whole number, not %S" n)))
+         (coding-system-for-write 'utf-8-unix))
+    (with-temp-file out-file
+      (insert text "\n"))))
+
 (defun claude-code-ide-org--render-header (session-id turns)
   "The head of SESSION-ID's render, given its TURNS: title, startup, the
 generated-file comment and any re-key note.  Written only by a full
