@@ -774,7 +774,7 @@ written by hand ([[id:6f3a5342-1905-4831-b712-3b6e5e83e0c4][6f3a5342]] is its mi
 unions or refuses, and never shortens the list.
 
 
-* NEXT [0/6] 0.0.2: footnote-check blocks about half of all replies, because the end matter must be generated before the reply it annotates exists
+* DOING [0/6] 0.0.2: footnote-check blocks about half of all replies, because the end matter must be generated before the reply it annotates exists
 :PROPERTIES:
 :ID:       4f49ea34-5b8c-4ad8-8dbb-6f17126c420f
 :CREATED:  [2026-11-05 Thu 15:56]
@@ -787,6 +787,8 @@ unions or refuses, and never shortens the list.
 :LOGBOOK:
 - State "NEXT"       from "TODO"       [2026-12-10 Thu 16:17] \\
   named to follow 3bfa593c, now in review
+- State "DOING"      from "NEXT"       [2026-12-21 Mon 09:20] \\
+  slice work started on feature branch
 :END:
 :PLAN:
 Order: [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]], the hook change; then [[id:4a583ff2-2f6c-435b-acc2-9c52ad05539f][4a583ff2]], [[id:5ed2cfaa-8c0c-4aaa-bdfa-7762039817cc][5ed2cfaa]], [[id:ea069e92-6051-48a1-b9a5-e3c6f166c89e][ea069e92]] and
@@ -815,7 +817,7 @@ a reply on demand.
 
 Planned:
 
-- [ ] [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] TODO footnote-check shows the end matter it computes as a systemMessage, instead of blocking the stop for the session to write it
+- [-] [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] DOING footnote-check shows the end matter it computes as a systemMessage, instead of blocking the stop for the session to write it
 - [ ] [[id:4a583ff2-2f6c-435b-acc2-9c52ad05539f][4a583ff2]] TODO footnote-check verifies that an id appears in the end matter, never that the title beside it is right
 - [ ] [[id:5ed2cfaa-8c0c-4aaa-bdfa-7762039817cc][5ed2cfaa]] TODO Nothing says which call ends a turn: org_clock_out, then org_footnotes, then the reply
 - [ ] [[id:ea069e92-6051-48a1-b9a5-e3c6f166c89e][ea069e92]] TODO footnote-check blocks every stop when its loop-guard file cannot be written
@@ -827,7 +829,7 @@ after it are made moot by it, not fixed: each closes CANCELLED, naming [[id:5504
 once it lands. [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]] comes last because it reuses the hook's resolver.
 
 
-* TODO footnote-check shows the end matter it computes as a systemMessage, instead of blocking the stop for the session to write it :code:arch:
+* DOING footnote-check shows the end matter it computes as a systemMessage, instead of blocking the stop for the session to write it :code:arch:
 :PROPERTIES:
 :ID:       5504b175-6577-4255-9f77-958a482170de
 :CREATED:  [2026-11-05 Thu 15:56]
@@ -845,6 +847,12 @@ CLOCK: [2026-12-15 Tue 18:37]--[2026-12-15 Tue 18:41] =>  0:04
 - [2026-12-15 Tue 18:37]--[2026-12-15 Tue 18:41] brainstorm footnote-check systemMessage design
 - Tags ":code:arch:" from ":code:"     [2026-12-15 Tue 18:56] \\
   retires org_footnotes and rewrites the shipped citation rules
+- State "DOING"      from "TODO"       [2026-12-21 Mon 09:20] \\
+  implementation starting per PLAN
+CLOCK: [2026-12-21 Mon 09:31]--[2026-12-21 Mon 09:32] =>  0:01
+- [2026-12-21 Mon 09:31]--[2026-12-21 Mon 09:32] brainstorm footnote-check systemMessage design
+CLOCK: [2026-12-21 Mon 13:00]--[2026-12-21 Mon 13:01] =>  0:01
+- [2026-12-21 Mon 13:00]--[2026-12-21 Mon 13:01] brainstorm footnote-check systemMessage design
 :END:
 :PLAN:
 Architectural (the user, 2026-12-15). The reply carries no end matter at all;
@@ -895,6 +903,42 @@ the re-run fixes. Leftover sentinel files are inert; no migration.
 - bin/test-all before the close.
 - Live, by hand: reload config.el per org-dev and check the last thing it defines; in a fresh session one reply citing a heading with a queued keyword shows the starred line below it in the terminal and in vterm, and one reply citing nothing shows no message.
 :END:
+:DEBRIEF:
+**Shipped** (commit [[orgit-rev:./::c9b6ed1][c9b6ed1]], branch feature/footnote-systemmessage):
+bin/hooks/footnote-check is a POSIX stub over
+claude-code-ide-org-write-footnote-check, which writes "none" or "show" plus the
+JSON; the stub exits 0 always and prints "footnotes: Emacs did not answer;
+/footnotes re-shows them" on an outage or after the 3 s watchdog. New
+claude-code-ide-org--footnote-lines (blocks files) gives the canonical sorted
+lines, starred from the queue. Deleted as planned: --footnote-split,
+--footnote-owed, -write-footnote-lines, -write-footnotes-hook-output,
+claude-code-ide-org-footnotes and its org_footnotes registration,
+bin/hooks/footnotes-inject and its test, both PreToolUse wirings, the README
+allowlist line, session-resume's sentinel cleanup. The citation rules were
+rewritten short and bin/claude-org-setup regenerated the two promoted copies.
+
+**Verified.** bin/test 1018, 0 unexpected; bin/footnote-check-test 8 of 8,
+hermetic (scratch project, queue dir and session id); bin/test-all 27 suites,
+1842 passed. Discrimination: with HEAD's stub and config.el restored in place
+the shell suite went 3 passed, 27 failed and ERT 11 unexpected. Live: config.el
+reloaded, the five deleted functions fmakunbound, org_footnotes removed from
+claude-code-ide-mcp-server-tools by hand (make-tool only adds), bin/check-image
+fresh. By the user, 2026-12-21 and 22: starred lines under a reply citing queued
+headings in the terminal; ten lines under a reply in vterm, in another session;
+nothing under a reply citing nothing. footnote-check took 424 to 440 ms per
+stop.
+
+**Learned.** The systemMessage lands in the transcript twice, as the hook's raw
+stdout on a hook_success record and decoded as a hook_system_message record, and
+is never sent back to the model, so it cannot steer the next reply. [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]] may
+read it from there rather than recompute; that is its plan's decision, not
+residue here.
+
+**Differed from the plan.** Nothing in the design. A side session's report that
+ every reply said "Emacs did not answer" was stale: the reload preceded the
+ first stop. vterm soft-wraps long lines at the window width; cosmetic, not
+ worth filing.
+:END:
 
 The Stop hook shows the end matter it already resolves, keyword starred when
 queued, as a systemMessage below the reply, and never blocks. Replies carry no
@@ -903,6 +947,12 @@ rules shrink to "cite by id, the hook shows the titles". Emacs not answering
 within 3 s prints a one-line notice instead of silence. That a Stop
 systemMessage renders legibly below the reply, in the terminal and in vterm, was
 verified by probe 2026-12-15.
+
+Resolved by commit [[orgit-rev:./::c9b6ed1][c9b6ed1]]: the Stop hook prints the end matter as a
+systemMessage beneath every reply that cites a tracked id, and never blocks;
+org_footnotes, its inject hook and the end-matter rules are gone. Verified live
+in the terminal and in vterm.
+
 
 
 * TODO A /footnotes command prints the end matter for the previous reply, or an earlier one, on request :code:bounded:
@@ -917,6 +967,8 @@ CLOCK: [2026-12-17 Thu 13:07]--[2026-12-17 Thu 13:09] =>  0:02
 - [2026-12-17 Thu 13:07]--[2026-12-17 Thu 13:09] brainstorm /footnotes command
 - Tags ":code:bounded:" from ":code:"     [2026-12-17 Thu 13:09] \\
   reuses the footnote resolver; new command, no interface changed
+CLOCK: [2026-12-17 Thu 13:20]--[2026-12-17 Thu 13:21] =>  0:01
+- [2026-12-17 Thu 13:20]--[2026-12-17 Thu 13:21] brainstorm /footnotes command
 :END:
 :PLAN:
 Bounded (the user, 2026-12-17). /footnotes re-shows the previous reply's end
@@ -935,6 +987,16 @@ whose Stop systemMessage it re-shows.
  as one. A shell test of the stub with a fake emacsclient, answering and
  hanging. Live, by hand: /footnotes and /footnotes 2 in a session, compared with
  what the Stop hook showed for those replies.
+
+**Open, to decide before the work starts** (found closing [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]], 2026-12-22):
+ every Stop systemMessage is already in the session's transcript as a
+ hook_system_message record, so /footnotes N could read the Nth most recent one
+ instead of recomputing. Cheaper and needs no Emacs, but it shows keywords as
+ they were when that reply ended, not as they are now; recomputing shows the
+ present. Ask the user which.
+
+Carried from [[id:8bc0bbcf-12cf-412b-a9f4-e335286dda58][8bc0bbcf]] at its cancellation: any hook or transcript JSON the shell
+step reads is parsed with jq, as the sibling hooks do, never sed.
 :END:
 
 Reads the last assistant reply from the transcript, resolves its ids with the
@@ -1387,6 +1449,10 @@ deleted with org_footnotes, so its sed parsing goes with it (/plan-slice,
 2026-12-15). If [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]]'s shell step reads hook or transcript JSON, it uses jq,
 as the sibling hooks do.
 :END:
+:DEBRIEF:
+No work was done here. [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] deleted the script; the jq constraint lives on
+in [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]]'s plan.
+:END:
 
 Its field() helper extracts tool_use_id and transcript_path with a sed pattern
 that stops at the first double quote and takes the last match on the line, so an
@@ -1395,6 +1461,11 @@ tool_input could be read in place of the real one. A truncated path makes the
 wait loop that follows poll a file that does not exist for its full 2 s before
 going on. Seen by a repo audit 2026-10-27, by reading only, and untested.
 Proposed: read both fields with jq, as the sibling hooks do.
+
+Cancelled, made moot by [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]]: bin/hooks/footnotes-inject was deleted with
+org_footnotes, so its sed parsing went with it. The jq rule it implied is
+carried into [[id:b7cbb44d-adbd-4c6a-9d17-b2ad8c1c0461][b7cbb44d]]'s plan.
+
 
 
 * TODO claude-org-setup assigns mcp_action and nothing reads it :code:
@@ -1606,6 +1677,11 @@ Closes CANCELLED once [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] land
 sentinel, the identical-demand check and the three-block bound are deleted
 rather than repaired (/plan-slice, 2026-12-15).
 :END:
+:DEBRIEF:
+No work was done here. [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] removed the premise (a blocking hook with a loop
+guard); bin/footnote-check-test now asserts every case exits 0 and writes no
+sentinel.
+:END:
 
 The demand is appended to the per-turn sentinel with its error ignored, and exit
 2 follows regardless, so both the identical-demand check and the three-block
@@ -1613,6 +1689,10 @@ bound read an empty file and never fire. Reproduced by a repo audit 2026-10-27
 with an unwritable queue directory: four stops, four blocks, against 2, 0, 0, 0
 with a writable one. clock-target-check fixed the same bug with || exit 0 and a
 test for an unwritable directory; copy both.
+
+Cancelled, made moot by [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]]: the hook never blocks, so the loop-guard
+sentinel was deleted rather than repaired.
+
 
 
 * TODO org_capture's title goes through capture-template expansion, so a newline splits the heading and %^ opens a prompt :code:bounded:
@@ -4415,6 +4495,10 @@ Closes CANCELLED once [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] land
 the only ordering left is the existing rule that org_clock_out is the turn's
 last call, and nothing needs deciding (/plan-slice, 2026-12-15).
 :END:
+:DEBRIEF:
+No work was done here. [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] removed the premise (org_footnotes as a
+turn-ending call); its debrief records the verification.
+:END:
 
 Proposed on 2026-09-27 and never decided or written into a reference. The order
 is: =org_clock_out=, then =org_footnotes=, then the reply. =org_clock_out= has
@@ -4423,6 +4507,10 @@ come last before the reply, so that its keywords show every state the turn
 queued, starred. Nothing currently says which of the two goes last. Decide it,
 then write one line into the footnote-citations reference, within the word
 budget. Found at [[id:30d05c93-f82b-40c0-9181-d018323af49f][30d05c93]]'s close.
+
+Cancelled, made moot by [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]]: org_footnotes is deleted, so the only ordering
+left is the existing rule that org_clock_out is the turn's last call.
+
 
 
 * TODO The archive double write has three live conditions no replay tested: auto-revert of DONE.org mid-pass, a stale DONE.org buffer, the system clipboard :code:
@@ -4816,6 +4904,10 @@ title left to verify (/plan-slice, 2026-12-15). The keyword question goes with
 it, since the hook's lines come from the starring path.
 
 :END:
+:DEBRIEF:
+No work was done here. [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]] removed the premise (session-written titles);
+its debrief records the verification.
+:END:
 The citation rules require each end-matter line to carry the heading's *exact,
 full* title, looked up rather than recalled. =bin/hooks/footnote-check= enforces
 only half of that: it blocks when a cited id is *absent* from the end matter,
@@ -4829,6 +4921,10 @@ line with the resolved one, and block on a mismatch, handing back the correct
 line as it does for a missing entry. Open: whether a keyword mismatch also
 blocks. That is harder, because a starred queued keyword legitimately differs
 from the file, and the hook deliberately knows nothing of the queue.
+
+Cancelled, made moot by [[id:5504b175-6577-4255-9f77-958a482170de][5504b175]]: the session no longer writes titles, the hook
+generates every one from the heading, so no written title is left to verify.
+
 
 
 * TODO Sessions share one working tree, so a pathspec commit of TODO.org carries edits another writer has not committed :code:
@@ -11841,12 +11937,12 @@ before the fix and still says.
 
 
 * TODO Archive closed tasks daily
-SCHEDULED: <2026-12-18 Fri 07:00 ++1d>
+SCHEDULED: <2026-12-23 Wed 07:00 ++1d>
 :PROPERTIES:
 :CATEGORY: Meta
 :ID:       cbe282ec-10c3-4aa0-8d3a-f30e17a12fa8
 :CREATED:  [2026-08-21 Fri 15:35]
-:LAST_REPEAT: [2026-12-17 Thu 13:19]
+:LAST_REPEAT: [2026-12-22 Tue 08:33]
 :KIND:     ceremony
 :END:
 :LOGBOOK:
