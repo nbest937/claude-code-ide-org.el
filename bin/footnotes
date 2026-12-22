@@ -1,0 +1,49 @@
+#!/bin/sh
+# bin/footnotes [SESSION-ID] [N] -- print the end matter for the reply N
+# back (default 1, the previous one): each tracked :ID: it cites, with its
+# keyword, starred when a change is queued, and its exact title. Run by
+# the /footnotes command's `!' step (TODO.org :ID: b7cbb44d), the way the
+# Stop hook bin/hooks/footnote-check shows it beneath every reply.
+#
+# A STUB over `claude-code-ide-org-write-footnotes-for-reply' in config.el,
+# which reads the transcript, picks the reply and resolves its ids. This
+# script only moves bytes, as the scripting conventions ask of one that
+# needs the running Emacs.
+#
+# SESSION-ID comes from the command's ${CLAUDE_SESSION_ID} substitution;
+# empty, it falls back to CLAUDE_CODE_SESSION_ID from the environment.
+# The project is CLAUDE_PROJECT_DIR, else the git top level of the working
+# directory, else the working directory: this script's own location is the
+# plugin's root under a plugin install, not the project's.
+#
+# ALWAYS EXITS 0: a `!' step that fails aborts the whole command, and
+# Emacs not answering is something to say, not a reason to print nothing.
+# The 3 s watchdog is footnote-check's, for the same reason --
+# `emacsclient --timeout' bounds the connection, not the evaluation.
+
+sid="${1:-${CLAUDE_CODE_SESSION_ID:-}}"
+n="${2:-1}"
+
+out="$(mktemp)"
+trap 'rm -f "$out"' EXIT
+
+repo="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+
+# Arguments reach elisp as escaped string literals, never through
+# `getenv', which would read the SERVER's environment.
+esc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+form="(claude-code-ide-org-write-footnotes-for-reply \"$(esc "$sid")\" \"$(esc "$n")\" \"$(esc "$out")\" \"$(esc "$repo")\")"
+
+emacsclient -e "$form" </dev/null >/dev/null 2>&1 &
+client=$!
+( sleep 3; kill "$client" ) </dev/null >/dev/null 2>&1 &
+dog=$!
+wait "$client" 2>/dev/null
+{ kill "$dog"; wait "$dog"; } 2>/dev/null
+
+if [ -s "$out" ]; then
+  cat "$out"
+else
+  printf '%s\n' "footnotes: Emacs did not answer"
+fi
+exit 0

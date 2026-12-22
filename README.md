@@ -50,7 +50,7 @@ immediate.
 | `bin/hooks/` | Claude Code hook scripts (queue append, citation and clock-target checks, and — gated off by default — session pause/resume guideposts and permission-block bracketing) |
 | `hooks/hooks.json` | the plugin's hook wiring — the same scripts this repo wires via `.claude/settings.json` |
 | `skills/org/` | the org skill and its `references/` (conventions + machinery prose); `.claude/skills/org` is a symlink into it |
-| `commands/` | the slash commands `/plan-slice` and `/work-slice`, shipped; `.claude/commands/` links to them here |
+| `commands/` | the slash commands `/plan-slice`, `/work-slice` and `/footnotes`, shipped; `.claude/commands/` links to them here |
 | `skills/brainstorming/` | the design-dialogue skill, ported from superpowers (see its `README.md` and `.upstream`); `.claude/skills/brainstorming` is a symlink into it |
 | `.claude/skills/org-dev/` | the module-development skill, testbed-only, not shipped |
 | `.claude/slice-rules.md` | this repo's own practice for the slice commands: branching, review, its testbed skill, its lore |
@@ -192,6 +192,10 @@ skill to load, rules its slices have earned -- goes in an optional
 `.claude/slice-rules.md`, which both read first; this repo's is an
 example.
 
+A third, `/claude-code-ide-org:footnotes [N]`, prints again the end matter
+the Stop hook showed beneath the previous reply, or the reply N back,
+with keywords as they stand now.
+
 ### 6. Recommended personal settings
 
 None of these are installed for you. They belong in a repo's
@@ -209,7 +213,6 @@ safe to grant.
       "mcp__emacs-tools__org_query",
       "mcp__emacs-tools__org_pending_updates",
       "mcp__emacs-tools__org_history",
-      "mcp__emacs-tools__org_footnotes",
       "mcp__emacs-tools__org_set_todo",
       "mcp__emacs-tools__org_clock_in",
       "mcp__emacs-tools__org_clock_out",

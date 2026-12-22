@@ -21,11 +21,11 @@ file and its absence means the feature is not installed.
 Driven by Claude Code hooks, wired by the plugin's `hooks/hooks.json`
 (the `claude-code-ide-org` repo itself wires the same scripts through its
 own `.claude/settings.json`). None reaches Emacs — each appends to the
-session's queue file, blocks, or injects context:
+session's queue file, blocks, injects context, or shows a message:
 
 | Hook                | Script                        | Appends       |
 |---------------------|-------------------------------|---------------|
-| `Stop`              | `bin/hooks/footnote-check`    | nothing — *blocks the stop* when the response cites a tracked `:ID:` with no end-matter entry |
+| `Stop`              | `bin/hooks/footnote-check`    | nothing — *shows* the end matter for each tracked `:ID:` the reply cites, beneath it; never blocks (`:ID:` 5504b175) |
 | `UserPromptSubmit`  | `bin/hooks/apply-detect`      | nothing — *injects context* when the queue was applied since the session's last turn |
 | `UserPromptSubmit`, `PostToolUse` (Bash) | `bin/hooks/review-start` | `todo` → `REVIEW` for the one `DOING` slice when a PR review starts (`/code-review`, a reviewer requested) and its unfinished members are all `REVIEW` |
 | `SessionStart`      | `bin/hooks/session-start-recovery-check` | nothing — *injects* the daily ceremony prompt (and, where time tracking is wired, the stale-interval report) |
@@ -52,13 +52,14 @@ matching `Miss:` heading** (`:ID:` 158d7e80; `uncategorised` when none
 fits), its amend `note` beginning `user:` or `self:` — counted as
 `caught:<slug>/<who>`. A floor: an unrecorded catch counts nothing.
 
-**`footnote-check` blocks rather than appends**, which is why this table
-is not simply a list of queue writers. It enforces the citation rules
-(`org-footnote-citations.md`, promoted alongside this file). It touches
-no queue and cannot name a heading — that judgement belongs to the rule,
-not the hook.
+**`footnote-check` shows rather than appends**, which is one reason this
+table is not simply a list of queue writers. It writes the end matter the
+citation rules (`org-footnote-citations.md`, promoted alongside this file)
+describe, as a `Stop` `systemMessage` beneath the reply, so replies carry
+none. It blocked until `:ID:` 5504b175, and was the backstop most often
+counted as a miss.
 
-**`apply-detect` is the one read-only row** (`:ID:` 165ce65a): the
+**`apply-detect` reads only, too** (`:ID:` 165ce65a): the
 apply pass writes `.applied` watermark files, and this hook compares
 each one's newest applied pass time against a per-session `.apply-seen`
 record — on a change the next prompt carries `additionalContext` saying the

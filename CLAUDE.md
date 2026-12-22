@@ -136,6 +136,7 @@ Five things you would not guess:
   hand, each in a fresh session (`:ID:` dc21f724). Neither names a slice;
   the plan is its `:PLAN:` drawer. This repo's own practice for both is in
   `.claude/slice-rules.md`, read on demand; all grow by addition.
+  `/footnotes [N]` re-shows a reply's end matter (`:ID:` b7cbb44d).
 - **`bin/check-org-dev-skill`** checks the org-dev skill's own claims still
   hold; pre-commit runs it whenever that skill is staged.
 - **`.warp/.mcp.json`** — see below; do not delete it.

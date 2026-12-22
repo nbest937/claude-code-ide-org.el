@@ -25,8 +25,8 @@
 #     Write never touch it -- so the queue under-reports exactly the
 #     common case this check exists for.
 #
-# The transcript may lag the in-memory turn (the footnote-check header
-# quotes the docs on this), which for THIS check is acceptable: it
+# The transcript may lag the in-memory turn -- the final block may not
+# be on disk yet when Stop fires -- which for THIS check is acceptable: it
 # detects "any write so far this session", so the worst case is firing
 # one turn late, never wrongly.
 #
@@ -38,8 +38,11 @@
 # heading or say why there is none; it cannot know which heading. Same
 # contract as the nomination report -- ask, don't act.
 #
-# LOOP GUARD, same reasoning as footnote-check's: a blocking Stop hook
-# with no sentinel can block forever. This one fires at most once per
+# LOOP GUARD: the docs describe no `stop_hook_active' flag for a
+# blocking Stop hook, so one with no sentinel can block forever. This
+# is now the only Stop hook here that blocks: footnote-check, where the
+# reasoning was first written down, stopped blocking (TODO.org :ID:
+# 5504b175). This one fires at most once per
 # SESSION (not per turn) -- the sentinel is written when it blocks and
 # never cleared, so the worst case is one extra continuation in the
 # session's whole life. Once per session is the right cadence for a
@@ -129,9 +132,11 @@ first_write="$(jq -r -n --arg repo "$repo" '
   ) // empty' -R < "$transcript_path" 2>/dev/null)"
 [[ -n "$first_write" ]] || exit 0
 
-# mkdir -p first -- see footnote-check on why the bare redirect is not
-# enough when the directory is missing, and why a missing sentinel here
-# would mean blocking forever.
+# mkdir -p first: a bare `: > "$sentinel" 2>/dev/null' does NOT
+# suppress the failure when the directory is absent, because bash
+# processes the output redirection before the stderr one -- so the
+# sentinel, the loop guard, is never written, and a missing sentinel
+# here would mean blocking forever. Found 2026-08-26 in footnote-check.
 #
 # `|| exit 0', because "blocking forever" was not hypothetical: the
 # redirect discarded its own failure and the `exit 2' below ran
@@ -155,8 +160,9 @@ jq -c '{session_id, cwd, hook_event_name}' <<<"$input" 2>/dev/null \
   | "$(dirname "${BASH_SOURCE[0]}")/queue-append" miss clock-target "$first_write" 2>/dev/null
 
 # Exit 2 with the message on stderr: the documented blocking path for
-# Stop, per footnote-check's hard-won header. Exit 0 would block with an
-# empty message or not at all.
+# Stop (TODO.org :ID: 5787bfc6, learned in footnote-check). Stderr from
+# a hook that exits 0 goes to the debug log only, so Claude would never
+# see the message.
 cat >&2 <<EOF
 This session has done file-touching work (first: $first_write) but has \
 queued no org_clock_in, so its time will reach review UNASSIGNED. Name the \
